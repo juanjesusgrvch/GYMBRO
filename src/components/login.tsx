@@ -1,0 +1,75 @@
+"use client";
+
+import { Dumbbell, KeyRound, Mail } from "lucide-react";
+import { signInWithEmailAndPassword } from "firebase/auth";
+import Link from "next/link";
+import { useRef, useState, type FormEvent } from "react";
+import { staffRole } from "@/lib/access";
+import { errorMessage } from "@/lib/api";
+import { auth } from "@/lib/firebase.js";
+import { Brand, Loading, Notice } from "./shared";
+
+export function Login({ configurationError = false }: { configurationError?: boolean }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const locked = useRef(false);
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (locked.current) return;
+    const data = new FormData(event.currentTarget);
+    const login = String(data.get("username") ?? "");
+    const password = String(data.get("password") ?? "");
+    locked.current = true;
+    setBusy(true);
+    setError("");
+    try {
+      const { user } = await signInWithEmailAndPassword(auth(), login.trim(), password);
+      if (!staffRole((await user.getIdTokenResult()).claims)) {
+        await auth().signOut();
+        throw new Error("Esta cuenta no tiene permisos de gestión.");
+      }
+    } catch (failure) {
+      const message = errorMessage(failure);
+      const code = typeof failure === "object" && failure && "code" in failure ? failure.code : null;
+      if (code === "auth/network-request-failed" || code === "auth/timeout") {
+        setError("No se pudo conectar con Firebase. En local, verificá que el emulador de Auth esté iniciado.");
+      } else setError(message.startsWith("Firebase:") ? "Revisá el correo y la clave." : message);
+    } finally {
+      locked.current = false;
+      setBusy(false);
+    }
+  }
+
+  return <main className="login-layout">
+    <section className="login-panel">
+      <Brand />
+      <div className="login-content">
+        <h1>Acceso del equipo</h1>
+        {configurationError && <Notice>El acceso no está disponible en este momento.</Notice>}
+        <form className="login-form" method="post" onSubmit={submit}>
+          <label>Correo electrónico
+            <span className="input-icon"><Mail size={18} aria-hidden />
+              <input name="username" type="email" autoComplete="username" autoCapitalize="none"
+                spellCheck={false} required />
+            </span>
+          </label>
+          <label>Clave
+            <span className="input-icon"><KeyRound size={18} aria-hidden />
+              <input name="password" type="password" autoComplete="current-password" maxLength={128} required />
+            </span>
+          </label>
+          {error && <Notice>{error}</Notice>}
+          <button className="button button-primary login-submit" type="submit" disabled={busy || configurationError}>
+            {busy ? <Loading label="Ingresando…" /> : "Ingresar"}
+          </button>
+        </form>
+      </div>
+      <footer className="login-footer"><Link href="/">Acceso de socios</Link></footer>
+    </section>
+    <aside className="login-art" aria-hidden="true">
+      <div className="art-grid" />
+      <div className="art-rings"><Dumbbell strokeWidth={1.15} /></div>
+    </aside>
+  </main>;
+}

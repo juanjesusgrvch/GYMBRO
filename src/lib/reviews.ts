@@ -1,0 +1,31 @@
+export const reviewHeading = "¿Te gusta este Gym?";
+export const maxReviewSourceBytes = 30 * 1024 * 1024;
+export const maxReviewBackgroundBytes = 900 * 1024;
+export const maxReviewBackgroundBase64 = Math.ceil(maxReviewBackgroundBytes / 3) * 4;
+
+export interface ReviewSettings {
+  name: string;
+  mapsUrl: string;
+  backgroundUrl: string | null;
+  pageUrl: string;
+}
+
+export function isGoogleMapsUrl(value: string) {
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return false;
+  }
+  if (url.protocol !== "https:" || url.username || url.password || url.port) return false;
+  const { hostname, pathname } = url;
+  if (hostname === "maps.app.goo.gl" || hostname === "g.page" || hostname === "share.google") return pathname.length > 1;
+  if (hostname === "goo.gl") return pathname.startsWith("/maps/");
+  if (hostname === "search.google.com") return pathname === "/local/writereview" && Boolean(url.searchParams.get("placeid"));
+  if (hostname === "maps.google.com" || hostname === "maps.google.com.ar") return pathname === "/" || /^\/maps(?:\/|$)/.test(pathname);
+  return /^(www\.)?google\.com(\.ar)?$/.test(hostname) && /^\/maps(?:\/|$)/.test(pathname);
+}
+
+export function reviewPath(gymId: string) {
+  return `/resenas/${gymId}`;
+}

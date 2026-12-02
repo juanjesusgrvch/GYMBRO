@@ -1,0 +1,87 @@
+"use client";
+
+import { Dumbbell, LoaderCircle, LogOut } from "lucide-react";
+import { onIdTokenChanged, signOut } from "firebase/auth";
+import Link from "next/link";
+import { useEffect, useState, type ReactNode } from "react";
+import { clientAuth } from "@/lib/firebase-client";
+import { defaultGymId, gymIdPattern, staffRole, type StaffRole } from "@/lib/access";
+import type { DateOnly } from "@/lib/models";
+
+export function Brand() {
+  return <Link href="/" className="brand" aria-label="GYMPRO, inicio">
+    <span className="brand-icon"><Dumbbell size={23} aria-hidden /></span>
+    <span>GYM<span className="brand-accent">PRO</span></span>
+  </Link>;
+}
+
+export function Loading({ label = "Cargando…" }: { label?: string }) {
+  return <div className="loading" role="status"><LoaderCircle className="spin" size={21} /> {label}</div>;
+}
+
+export function Notice({ children, kind = "error" }: { children: ReactNode; kind?: "error" | "warning" | "success" }) {
+  return <div className={`notice notice-${kind}`} role={kind === "error" ? "alert" : "status"}>{children}</div>;
+}
+
+type Session = { uid: string; authTime: string; gymId: string; role: StaffRole | null; member: boolean } | null;
+
+export function useSession() {
+  const [session, setSession] = useState<Session | undefined>(undefined);
+  const [configurationError, setConfigurationError] = useState(false);
+  useEffect(() => {
+    let valid = true;
+    let revision = 0;
+    try {
+      const stop = onIdTokenChanged(clientAuth(), async (user) => {
+        const observation = ++revision;
+        if (!user) {
+          if (valid) setSession(null);
+          return;
+        }
+        try {
+          const { authTime, claims, signInProvider } = await user.getIdTokenResult();
+          if (valid && observation === revision) {
+            const gymId = typeof claims.gymId === "string" && gymIdPattern.test(claims.gymId) ? claims.gymId : defaultGymId;
+            setSession({ uid: user.uid, authTime, gymId, role: signInProvider === "password" ? staffRole(claims) : null,
+              member: signInProvider === "custom" && claims.member === true && (claims.qr === true || claims.homeAccess === true) });
+          }
+        } catch {
+          if (valid && observation === revision) setSession(null);
+        }
+      });
+      return () => { valid = false; stop(); };
+    } catch {
+      setConfigurationError(true);
+      setSession(null);
+    }
+  }, []);
+  return { session, configurationError };
+}
+
+export function Shell({ children, area }: { children: ReactNode; area: string }) {
+  const [error, setError] = useState("");
+  return <>
+    <header className="topbar">
+      <div className="topbar-inner">
+        <Brand />
+        <span className="area-label">{area}</span>
+        <button className="button button-quiet logout" type="button" onClick={() => {
+          void signOut(clientAuth()).catch(() => setError("No se pudo cerrar la sesión. Volvé a intentar."));
+        }}><LogOut size={17} aria-hidden /> <span>Salir</span></button>
+      </div>
+    </header>
+    <main className="shell">
+      {error && <Notice>{error}</Notice>}
+      {children}
+    </main>
+  </>;
+}
+
+export function formatDate(date: DateOnly) {
+  return new Intl.DateTimeFormat("es-AR", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" })
+    .format(new Date(`${date}T00:00:00Z`));
+}
+
+export function formatWeight(weight: number) {
+  return new Intl.NumberFormat("es-AR", { maximumFractionDigits: 3 }).format(weight);
+}
