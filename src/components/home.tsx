@@ -167,7 +167,7 @@ function MemberHome({ sessionId, uid, gymId, mode }: { sessionId: string; uid: s
             : "Consultá en Recepción"}</span>
         </div></div>
         <details className="admin-panel"><summary>Mi perfil y acceso</summary>
-        <MemberProfile user={data.user} api={request} />
+        <MemberProfile user={data.user} />
         </details>
         <nav className="admin-tabs" aria-label="Mi entrenamiento">
           <button type="button" aria-pressed={tab === "routines"} onClick={() => setTab("routines")}><ClipboardList size={19} /> Rutinas</button>

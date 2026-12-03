@@ -19,9 +19,9 @@ import { Metrics } from "./staff-metrics";
 import { Loading, Notice, Shell, useSession } from "./shared";
 
 export function AdminScreen() {
-  const { session, configurationError } = useSession();
+  const { session } = useSession();
   if (session === undefined) return <Loading />;
-  if (!session?.role) return <Login configurationError={configurationError} />;
+  if (!session?.role) return <Login />;
   return <StaffPanel key={session.uid} role={session.role} initialGym={session.gymId} />;
 }
 

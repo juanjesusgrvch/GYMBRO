@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { ZodError, z } from "zod";
-import { defaultGymId, gymIdPattern, homeCodePattern, qrKeyPattern, staffRole } from "@/lib/access";
+import { defaultGymId, gymIdPattern, qrKeyPattern, staffRole } from "@/lib/access";
 import { adminOverview, deleteRoutine, routinePreferences, saveRoutine } from "@/server/catalog";
 import { routineSuggestions } from "@/server/routine-suggestions";
 import { routineIcons } from "@/lib/routine-options";
@@ -17,7 +17,7 @@ import { gymLinkKeys, gymLinkLabels, isGymLink, type GymLinkKey } from "@/lib/gy
 import { gymLinks, saveGymLinks } from "@/server/gym-links";
 import { prototypes, prototypeIdPattern, removePrototype, savePrototype } from "@/server/prototypes";
 import { qrToken } from "@/server/pins";
-import { homeToken, issueHomeCode } from "@/server/home-access";
+import { homeToken } from "@/server/home-access";
 import type { DateOnly } from "@/lib/models";
 import { isGoogleMapsUrl, maxReviewBackgroundBase64, prototypeRedirect } from "@/lib/reviews";
 import { reviewSettings, saveReview, saveReviewMaps } from "@/server/reviews";
@@ -132,8 +132,8 @@ async function handle(request: NextRequest, action: string, input: unknown) {
     return { token };
   }
   if (action === "home-login") {
-    const { code, pin } = z.object({ code: z.string().trim().regex(homeCodePattern), pin: qrPin }).parse(input);
-    return homeToken(code, pin);
+    const { pin } = z.object({ pin: qrPin }).parse(input);
+    return homeToken(pin);
   }
   if (action === "enroll-request") {
     throw new RequestError(410, "Las inscripciones se abren desde Recepción.");
@@ -329,7 +329,6 @@ async function handle(request: NextRequest, action: string, input: unknown) {
       if (entry.gymId !== gymId || user.qr !== true) return { attendanceToday: false };
       return memberAttendance(user.uid, gymId);
     }
-    case "home-access-code": return issueHomeCode(user.uid, gymId);
     case "start": return startWorkout(user.uid, z.object({ routineId: id }).parse(input).routineId, gymId);
     case "workout-active": return resumeWorkout(user.uid, z.object({ routineId: id }).parse(input).routineId, gymId);
     case "workout-history": {

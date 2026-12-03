@@ -75,10 +75,9 @@ export function PinLogin({ gymId, qrKey }: { gymId?: string; qrKey?: string }) {
     event.preventDefault();
     const fields = new FormData(event.currentTarget);
     const pin = String(fields.get("pin") ?? "");
-    const code = String(fields.get("code") ?? "").trim();
     void perform(async () => {
       const [{ token }, { signInWithCustomToken }] = await Promise.all([
-        request<{ token: string }>(atGym ? "pin-login" : "home-login", atGym ? { gymId, qrKey, pin } : { code, pin }),
+        request<{ token: string }>(atGym ? "pin-login" : "home-login", atGym ? { gymId, qrKey, pin } : { pin }),
         import("firebase/auth"),
       ]);
       await signInWithCustomToken(clientAuth(atGym ? "gym" : "default"), token);
@@ -99,10 +98,8 @@ export function PinLogin({ gymId, qrKey }: { gymId?: string; qrKey?: string }) {
       {checking ? <Loading label="Comprobando el ingreso…" /> : success ? <div className="check-success" role="status">
         <span><Check size={30} aria-hidden /></span><strong>Asistencia registrada</strong>
       </div> : <>
-      <p className="muted">{atGym ? "Ingresá tu PIN para marcar tu asistencia." : "Usá el código personal de tu perfil y tu PIN para consultar tu perfil y registrar tu rutina."}</p>
+      <p className="muted">{atGym ? "Ingresá tu PIN para marcar tu asistencia." : "Ingresá tu PIN para consultar tu perfil y tu rutina."}</p>
       <form onSubmit={submit} className="pin-form" method="post">
-          {!atGym && <label>Código personal<input name="code" type="password" autoComplete="off"
-            autoCapitalize="none" spellCheck={false} maxLength={22} required /></label>}
           <label htmlFor="gym-pin">Tu PIN de 4 dígitos</label>
           <input id="gym-pin" name="pin" type="password" inputMode="numeric" autoComplete="current-password"
             pattern="[0-9]{4}" minLength={4} maxLength={4} required />

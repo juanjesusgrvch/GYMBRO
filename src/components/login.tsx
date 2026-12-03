@@ -7,9 +7,9 @@ import { useRef, useState, type FormEvent } from "react";
 import { staffRole } from "@/lib/access";
 import { errorMessage } from "@/lib/api";
 import { auth } from "@/lib/firebase.js";
-import { Brand, Loading, Notice } from "./shared";
+import { Brand, Loading } from "./shared";
 
-export function Login({ configurationError = false }: { configurationError?: boolean }) {
+export function Login() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const locked = useRef(false);
@@ -46,7 +46,6 @@ export function Login({ configurationError = false }: { configurationError?: boo
       <Brand />
       <div className="login-content">
         <h1>Acceso del equipo</h1>
-        {configurationError && <Notice>El acceso no está disponible en este momento.</Notice>}
         <form className="login-form" method="post" onSubmit={submit}>
           <label>Correo electrónico
             <span className="input-icon"><Mail size={18} aria-hidden />
@@ -60,7 +59,7 @@ export function Login({ configurationError = false }: { configurationError?: boo
             </span>
           </label>
           {error && <Notice>{error}</Notice>}
-          <button className="button button-primary login-submit" type="submit" disabled={busy || configurationError}>
+          <button className="button button-primary login-submit" type="submit" disabled={busy}>
             {busy ? <Loading label="Ingresando…" /> : "Ingresar"}
           </button>
         </form>

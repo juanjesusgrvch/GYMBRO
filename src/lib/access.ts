@@ -1,5 +1,4 @@
 export const defaultGymId = "principal";
-export const homeCodePattern = /^[A-Za-z0-9_-]{22}$/;
 export const qrKeyPattern = /^[A-Za-z0-9_-]{43}$/;
 export const gymIdPattern = /^[a-z0-9][a-z0-9-]{0,39}$/;
 export const attendanceChannel = "gympro:attendance";
