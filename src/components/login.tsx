@@ -1,6 +1,6 @@
 "use client";
 
-import { Dumbbell, KeyRound, Mail } from "lucide-react";
+import { Dumbbell, Eye, EyeOff, KeyRound, Mail } from "lucide-react";
 import { signInWithEmailAndPassword } from "firebase/auth";
 import Link from "next/link";
 import { useRef, useState, type FormEvent } from "react";
@@ -12,6 +12,7 @@ import { Brand, Loading, Notice } from "./shared";
 export function Login() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const locked = useRef(false);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -34,7 +35,11 @@ export function Login() {
       const code = typeof failure === "object" && failure && "code" in failure ? failure.code : null;
       if (code === "auth/network-request-failed" || code === "auth/timeout") {
         setError("No se pudo conectar con Firebase. En local, verificá que el emulador de Auth esté iniciado.");
-      } else setError(message.startsWith("Firebase:") ? "Revisá el correo y la clave." : message);
+      } else if (code === "auth/invalid-credential" || code === "auth/wrong-password" || code === "auth/user-not-found") {
+        setError("Firebase no aceptó el acceso. Confirmá el proyecto, el correo, el proveedor Email/Password y la clave restablecida. (" + code + ")");
+      } else if (code === "auth/too-many-requests") {
+        setError("Firebase bloqueó temporalmente los intentos. Esperá unos minutos y volvé a probar. (" + code + ")");
+      } else setError(message.startsWith("Firebase:") ? `Firebase rechazó el acceso. Revisá la configuración de Authentication. (${String(code ?? "error desconocido")})` : message);
     } finally {
       locked.current = false;
       setBusy(false);
@@ -53,11 +58,17 @@ export function Login() {
                 spellCheck={false} required />
             </span>
           </label>
-          <label>Clave
+          <div className="login-password-field">
+            <label htmlFor="staff-password">Clave</label>
             <span className="input-icon"><KeyRound size={18} aria-hidden />
-              <input name="password" type="password" autoComplete="current-password" maxLength={128} required />
+              <input id="staff-password" name="password" type={showPassword ? "text" : "password"}
+                autoComplete="current-password" maxLength={128} required />
+              <button className="password-toggle" type="button" aria-label={showPassword ? "Ocultar clave" : "Mostrar clave"}
+                aria-pressed={showPassword} onClick={() => setShowPassword((visible) => !visible)}>
+                {showPassword ? <EyeOff size={19} aria-hidden /> : <Eye size={19} aria-hidden />}
+              </button>
             </span>
-          </label>
+          </div>
           {error && <Notice>{error}</Notice>}
           <button className="button button-primary login-submit" type="submit" disabled={busy}>
             {busy ? <Loading label="Ingresando…" /> : "Ingresar"}

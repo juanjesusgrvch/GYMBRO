@@ -81,8 +81,12 @@ body > .loading { padding: 1.25rem; }
 .login-submit { min-height: 3.35rem; }
 .login-submit .loading { min-height: auto; }
 .input-icon { position: relative; display: block; }
-.input-icon svg { position: absolute; pointer-events: none; color: var(--muted); top: 50%; left: .8rem; transform: translateY(-50%); }
+.input-icon > svg { position: absolute; pointer-events: none; color: var(--muted); top: 50%; left: .8rem; transform: translateY(-50%); }
 .input-icon input { padding-left: 2.55rem; }
+.login-password-field { display: grid; gap: .42rem; }
+.login-password-field .input-icon input { padding-right: 3.1rem; }
+.password-toggle { position: absolute; top: 50%; right: .45rem; display: grid; place-items: center; width: 2.25rem; height: 2.25rem; padding: 0; border: 0; border-radius: .4rem; background: transparent; color: var(--muted); cursor: pointer; transform: translateY(-50%); }
+.password-toggle:hover { color: var(--ink); background: var(--surface); }
 .login-content > .notice { margin-top: 1rem; }
 .login-footer { color: var(--muted); font-size: .9rem; }
 .login-footer a { text-decoration: underline; text-underline-offset: .23em; }
