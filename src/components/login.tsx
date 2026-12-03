@@ -7,7 +7,7 @@ import { useRef, useState, type FormEvent } from "react";
 import { staffRole } from "@/lib/access";
 import { errorMessage } from "@/lib/api";
 import { auth } from "@/lib/firebase.js";
-import { Brand, Loading } from "./shared";
+import { Brand, Loading, Notice } from "./shared";
 
 export function Login() {
   const [busy, setBusy] = useState(false);
