@@ -104,13 +104,23 @@ const staffActions = new Set([
   "gym-qr-rotate", "gym-links", "gym-links-save",
 ]);
 
+const sessionErrors = new Set([
+  "auth/argument-error", "auth/invalid-argument", "auth/invalid-id-token", "auth/id-token-expired",
+  "auth/id-token-revoked", "auth/user-disabled", "auth/user-not-found",
+]);
+
 async function identity(request: NextRequest) {
   const header = request.headers.get("authorization");
   if (!header?.startsWith("Bearer ")) throw new RequestError(401, "Iniciá sesión para continuar.");
   try {
     return await adminAuth().verifyIdToken(header.slice(7), true);
-  } catch {
-    throw new RequestError(401, "Tu sesión venció. Volvé a entrar.");
+  } catch (error) {
+    const code = typeof error === "object" && error && "code" in error ? error.code : undefined;
+    if (typeof code === "string" && sessionErrors.has(code)) {
+      throw new RequestError(401, "Tu sesión venció. Volvé a entrar.");
+    }
+    console.error("No se pudo verificar la sesión de Firebase", code ?? (error instanceof Error ? error.name : "unknown"));
+    throw new RequestError(503, "El servidor no pudo validar tu sesión. Avisá al equipo para que revise Firebase.");
   }
 }
 

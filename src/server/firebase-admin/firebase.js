@@ -7,8 +7,9 @@ import { RequestError } from "../errors";
 function app() {
   if (getApps().length) return getApp();
   const projectId = process.env.FIREBASE_PROJECT_ID;
-  if (!projectId) throw new Error("Falta FIREBASE_PROJECT_ID");
   const emulator = process.env.FIREBASE_AUTH_EMULATOR_HOST && process.env.FIRESTORE_EMULATOR_HOST;
+  if (emulator && !projectId) throw new Error("Falta FIREBASE_PROJECT_ID para el emulador");
+  if (!projectId) return initializeApp();
   return initializeApp({ projectId, ...(emulator ? {} : { credential: applicationDefault() }) });
 }
 

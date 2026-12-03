@@ -1,0 +1,5 @@
+env:
+  - variable: FIREBASE_PROJECT_ID
+    value: gympro-ce7eb
+    availability:
+      - RUNTIME
