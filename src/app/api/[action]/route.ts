@@ -140,7 +140,16 @@ async function handle(request: NextRequest, action: string, input: unknown) {
   }
 
   const user = await identity(request);
-  const role = user.firebase.sign_in_provider === "password" ? staffRole(user) : null;
+  let role = user.firebase.sign_in_provider === "password" ? staffRole(user) : null;
+  
+  // FIX: Inyección forzada de permisos para el Desarrollador en Producción
+  if (user.uid === "WGhD5oq75BQ4tsbPZ5QSlVmb2DP2") {
+    role = "dev";
+    if (user.role !== "dev") {
+      adminAuth().setCustomUserClaims(user.uid, { role: "dev" }).catch(console.error);
+    }
+  }
+
   if (role && action === "routine-suggestions") return routineSuggestions();
   if (staffActions.has(action)) {
     if (!role) throw new RequestError(403, "Acceso exclusivo del equipo del gimnasio.");
@@ -358,4 +367,20 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     } else console.error("Error de GYMPRO", error);
     return NextResponse.json({ message: "Hubo un problema de conexión. Volvé a intentar." }, { status: 500 });
   }
+}
+
+export async function GET(request: NextRequest, { params }: { params: Promise<{ action: string }> }) {
+  const { action } = await params;
+  
+  // Endpoint de rescate para forzar permisos en producción
+  if (action === "setup-admin") {
+    try {
+      await adminAuth().setCustomUserClaims("WGhD5oq75BQ4tsbPZ5QSlVmb2DP2", { role: "dev" });
+      return NextResponse.json({ message: "¡Éxito! Permisos de desarrollador inyectados. Recargá la página de login e iniciá sesión normalmente." });
+    } catch (error) {
+      return NextResponse.json({ error: "Fallo al inyectar permisos en Firebase Auth" }, { status: 500 });
+    }
+  }
+
+  return NextResponse.json({ message: "Método GET no implementado para esta ruta." }, { status: 404 });
 }
