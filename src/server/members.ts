@@ -7,7 +7,7 @@ import { RequestError } from "./errors";
 import { db } from "./firebase";
 import { gymCollection, requireGym, validateQr } from "./gyms";
 import { gymLinks } from "./gym-links";
-import { legacyPinInUse, pinDigest, pinKey, pinRef } from "./pins";
+import { legacyPinInUse, pinAssignment, pinDigest, pinKey, pinRef } from "./pins";
 import { signInFeed } from "./enrollment";
 import { listExercises } from "./exercises";
 import { sealPin } from "./pin-vault";
@@ -27,8 +27,7 @@ export async function saveMember({ id, pin, ...profile }: MemberInput, gymId = d
   const hash = salt && pin ? (await pinDigest(pin, salt)).toString("hex") : null;
   const sealedPin = pin ? sealPin(pin, gymId, memberId) : null;
   const key = pin?.length === 4 ? pinKey(pin) : null;
-  const assigned = key ? pinRef(key) : null;
-  const usedByLegacy = pin?.length === 4 && await legacyPinInUse(pin, memberId);
+  const usedByLegacy = pin !== undefined && await legacyPinInUse(gymId, pin, memberId);
 
   await store.runTransaction(async (tx) => {
     const [current, credential] = await tx.getAll(member, login);
@@ -41,18 +40,22 @@ export async function saveMember({ id, pin, ...profile }: MemberInput, gymId = d
     }
     if (!current.exists && !credential.exists && !hash) throw new RequestError(400, "Ingresá un PIN para el socio.");
     const previousKey = credential.get("pinKey") as string | undefined;
-    const occupied = assigned ? await tx.get(assigned) : null;
+    const occupied = key ? await pinAssignment(gymId, key, tx) : null;
     const reservedUntil = (occupied?.get("reservedUntil") as Timestamp | undefined)?.toMillis() ?? 0;
     if (usedByLegacy || (occupied?.get("uid") && occupied.get("uid") !== memberId) || reservedUntil > Date.now()) {
-      throw new RequestError(409, "Ese PIN ya está ocupado.");
+      throw new RequestError(409, "Ese PIN ya está ocupado en este gimnasio.");
     }
-    tx.set(member, { ...profile, id: memberId, role: "client", gymId, paymentExpiryDate: current.get("paymentExpiryDate") ?? null }, { merge: true });
+    const prior = key && previousKey && previousKey !== key ? await pinAssignment(gymId, previousKey, tx) : null;
+    const personId = current.get("personId") as string | undefined ?? memberId;
+    tx.set(member, { ...profile, id: memberId, personId, role: "client", gymId, paymentExpiryDate: current.get("paymentExpiryDate") ?? null }, { merge: true });
     if (gymId !== defaultGymId) {
-      tx.set(store.collection("users").doc(memberId), { id: memberId, role: "client", gymId }, { merge: true });
+      tx.set(store.collection("users").doc(memberId), { id: memberId, personId, role: "client", gymId }, { merge: true });
     }
-    if (hash) {
-      if (previousKey && previousKey !== key) tx.update(pinRef(previousKey), { active: false });
-      if (assigned) tx.set(assigned, { uid: memberId, gymId, active: true });
+    if (key) {
+      const assigned = pinRef(gymId, key);
+      if (prior?.get("uid") === memberId && prior.get("gymId") === gymId) tx.update(prior.ref, { active: false });
+      if (occupied?.get("uid") === memberId && occupied.ref.path !== assigned.path) tx.update(occupied.ref, { active: false });
+      tx.set(assigned, { uid: memberId, gymId, active: true });
       tx.set(login, { uid: memberId, salt, hash, pinKey: key, sealedPin });
     }
   });
@@ -64,7 +67,7 @@ export async function member(uid: string, gymId = defaultGymId): Promise<User> {
   if (typeof snapshot.get("loginId") !== "string" || snapshot.get("archived") === true) {
     throw new RequestError(403, "Esta cuenta no tiene un perfil de socio habilitado.");
   }
-  return { ...snapshot.data(), role: "client", gymId } as User;
+  return { ...snapshot.data(), personId: snapshot.get("personId") ?? uid, role: "client", gymId } as User;
 }
 
 export async function archiveMember(gymId: string, uid: string) {
@@ -76,7 +79,7 @@ export async function archiveMember(gymId: string, uid: string) {
     if (current.get("archived") === true) return;
     const credential = await tx.get(gymCollection(gymId, "memberCredentials").doc(login));
     const key = credential.get("pinKey");
-    const assignment = typeof key === "string" ? await tx.get(pinRef(key)) : null;
+    const assignment = typeof key === "string" ? await pinAssignment(gymId, key, tx) : null;
     if (assignment?.get("uid") === uid && assignment.get("gymId") === gymId) tx.update(assignment.ref, { active: false });
     tx.update(ref, { archived: true, archivedAt: Timestamp.now() });
   });

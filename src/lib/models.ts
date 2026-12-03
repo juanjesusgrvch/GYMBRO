@@ -14,6 +14,7 @@ export interface UserIdentity {
 }
 
 export interface User extends UserIdentity {
+  personId: string;
   loginId: string;
   name: string;
   gender: string | null;

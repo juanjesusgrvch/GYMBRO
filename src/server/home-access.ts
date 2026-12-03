@@ -4,7 +4,7 @@ import { homeCodePattern } from "@/lib/access";
 import { RequestError } from "./errors";
 import { adminAuth, db } from "./firebase";
 import { gymCollection } from "./gyms";
-import { pinKey, pinRef } from "./pins";
+import { activePinOwner, pinAssignment, pinKey } from "./pins";
 
 function homeCodeId(code: string) {
   return createHash("sha256").update(code).digest("hex");
@@ -44,14 +44,14 @@ export async function homeToken(code: string, pin: string) {
   const identity = await store.runTransaction(async (tx) => {
     const access = await tx.get(accessRef);
     if (!access.exists) return null;
-    const [assigned, attempts] = await tx.getAll(pinRef(pinKey(pin)), attemptsRef);
+    const attempts = await tx.get(attemptsRef);
     const until = (attempts.get("until") as Timestamp | undefined)?.toMillis() ?? 0;
     const failures = until > now ? Number(attempts.get("count")) : 0;
     if (failures >= 8) throw new RequestError(429, "Demasiados intentos. Volvé a probar en unos minutos.");
 
     const uid = access.get("uid") as string;
     const gymId = access.get("gymId") as string;
-    if (assigned.get("uid") === uid && assigned.get("gymId") === gymId && assigned.get("active") === true) {
+    if (activePinOwner(await pinAssignment(gymId, pinKey(pin), tx), gymId) === uid) {
       const profile = await tx.get(gymCollection(gymId, "users").doc(uid));
       if (profile.exists && profile.get("archived") !== true) return { uid, gymId };
     }

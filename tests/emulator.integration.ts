@@ -14,6 +14,7 @@ import { adminAuth, db, storageBucket } from "../src/server/firebase";
 import { checkIn } from "../src/server/members";
 import { issueHomeCode } from "../src/server/home-access";
 import { grantExistingDevAccess, gymCollection, gymQrKey, saveGym, setupDevAccess } from "../src/server/gyms";
+import { pinKey, pinRef } from "../src/server/pins";
 
 async function request<T>(action: string, body: object = {}, token?: string, expected = 200, gymId?: string): Promise<T> {
   const headers: Record<string, string> = { "Content-Type": "application/json" };
@@ -335,6 +336,7 @@ test("QR, inscripciones y permisos aislados por gimnasio", async () => {
   await expectDirectFirestoreDenied(`gyms/${gymId}/gymLinks/public`, "GET", ownerToken);
   const ticketId = randomUUID().replaceAll("-", "");
   const secondTicketId = randomUUID().replaceAll("-", "");
+  const blockingTicket = randomUUID().replaceAll("-", "");
   await request("enroll-request", { gymId, qrKey: qr, ticketId }, undefined, 410);
   await request("enroll-open", { ticketId }, undefined, 401);
   await request("enroll-open", { ticketId }, instructorToken);
@@ -344,30 +346,37 @@ test("QR, inscripciones y permisos aislados por gimnasio", async () => {
   const pending = await request<DeskData>("desk", {}, instructorToken);
   assert.deepEqual(pending.tickets, []);
   await request("enroll-pin", { ticketId: secondTicketId }, instructorToken, 404);
+  await request("enroll-open", { ticketId: blockingTicket }, instructorToken);
   const { pin } = await request<{ pin: string }>("enroll-pin", { ticketId }, instructorToken);
-  const reserved = await request<{ pin: string }>("enroll-pin", { ticketId: secondTicketId }, devToken, 200, otherGym);
+  await request<{ pin: string }>("enroll-pin", { ticketId: secondTicketId }, devToken, 200, otherGym);
+  const blocked = await request<{ pin: string }>("enroll-pin", { ticketId: blockingTicket }, instructorToken);
   assert.match(pin, /^\d{4}$/);
-  assert.notEqual(reserved.pin, pin);
+  assert.notEqual(blocked.pin, pin);
 
   const draft: EnrollmentDraft = { name: "Persona de prueba", birthYear: String(Number(gymDate().slice(0, 4)) - 31), gender: "M",
     pin, source: "new", planId: "month", amount: "3500", paidOn: "" };
   const details = { ticketId, draft };
-  const rejected = { ...draft, pin: reserved.pin };
+  const rejected = { ...draft, pin: blocked.pin };
   await request("enroll-close", { ticketId, draft: rejected }, instructorToken, 409);
   assert.deepEqual((await request<DeskData>("desk", {}, instructorToken)).tickets.map(({ id }) => id), [ticketId]);
   assert.deepEqual(await request<EnrollmentDraft>("enroll-draft", { ticketId }, instructorToken), rejected);
   assert.equal((await gymCollection(gymId, "enrollTickets").doc(ticketId).get()).get("draft.pin"), undefined);
   const { id: userId } = await request<{ id: string }>("enroll-close", details, instructorToken);
   assert.equal((await request<{ id: string }>("enroll-close", details, instructorToken)).id, userId);
-  await request("enroll-close", { ...details, ticketId: secondTicketId }, devToken, 409, otherGym);
   assert.deepEqual((await request<DeskData>("desk", {}, instructorToken)).tickets, []);
+
+  // Simulate a member whose assignment was written before PINs were scoped by gym.
+  const oldPin = db().collection("memberPins").doc(pinKey(pin));
+  const scopedPin = pinRef(gymId, pinKey(pin));
+  const previousAssignment = (await scopedPin.get()).data()!;
+  await db().batch().create(oldPin, previousAssignment).delete(scopedPin).commit();
 
   await request("pin-login", { gymId, pin }, undefined, 400);
   await request("pin-login", { gymId, qrKey: otherQr, pin }, undefined, 403);
   await request("pin-login", { gymId: otherGym, qrKey: otherQr, pin }, undefined, 401);
   const { code } = await issueHomeCode(userId, gymId);
   await request("home-login", { pin }, undefined, 400);
-  await request("home-login", { code, pin: reserved.pin }, undefined, 401);
+  await request("home-login", { code, pin: blocked.pin }, undefined, 401);
   const homeLogin = await request<{ token: string }>("home-login", { code, pin });
   const homeSession = await firebaseSignIn("signInWithCustomToken", { token: homeLogin.token });
   const beforeScan = await request<HomeData>("home", {}, homeSession);
@@ -540,10 +549,10 @@ test("QR, inscripciones y permisos aislados por gimnasio", async () => {
 
   const year = Number(gymDate().slice(0, 4));
   const { id: pendingMember } = await request<{ id: string }>("member", {
-    loginId: `pendiente-${suffix}`, name: "Socia pendiente", birthYear: year - 25, gender: "F", currentWeight: null, pin: reserved.pin,
+    loginId: `pendiente-${suffix}`, name: "Socia pendiente", birthYear: year - 25, gender: "F", currentWeight: null, pin: blocked.pin,
   }, instructorToken, 409);
   assert.equal(pendingMember, undefined);
-  const pendingPin = ["9843", "9844", "9845"].find((candidate) => candidate !== pin && candidate !== reserved.pin)!;
+  const pendingPin = ["9843", "9844", "9845"].find((candidate) => candidate !== pin && candidate !== blocked.pin)!;
   const { id: added } = await request<{ id: string }>("member", {
     loginId: `pendiente-${suffix}`, name: "Socia pendiente", birthYear: year - 25, gender: "F", currentWeight: null, pin: pendingPin,
   }, instructorToken);
@@ -584,7 +593,7 @@ test("QR, inscripciones y permisos aislados por gimnasio", async () => {
     id: legacy.id, loginId: "anterior", name: "Socia anterior", gender: "Femenino", currentWeight: 52, age: 28, paymentExpiryDate: null,
   });
   const paidOn = addCalendarDays(day, -10);
-  const paid = { ticketId: secondTicketId, draft: { ...draft, source: "prepaid", pin: reserved.pin, planId: "week", paidOn } };
+  const paid = { ticketId: secondTicketId, draft: { ...draft, name: "Socia del otro gimnasio", source: "prepaid", pin, planId: "week", paidOn } };
   await request("enroll-close", { ...paid, draft: { ...paid.draft, paidOn: "2026-02-30" } }, devToken, 400, otherGym);
   const backdated = await request<{ id: string }>("enroll-close", paid, devToken, 200, otherGym);
   assert.notEqual(backdated.id, legacy.id);
@@ -593,7 +602,21 @@ test("QR, inscripciones y permisos aislados por gimnasio", async () => {
   const legacyProfile = await gymCollection(otherGym, "users").doc(legacy.id).get();
   assert.equal(legacyProfile.get("paymentExpiryDate"), null);
   assert.equal(legacyProfile.get("currentWeight"), 52);
-  assert.equal((await request<RenewalMember>("renewal-member", { pin: reserved.pin }, devToken, 200, otherGym)).paymentExpiryDate, addCalendarDays(paidOn, 7));
+  const foundInOtherGym = await request<RenewalMember>("renewal-member", { pin }, devToken, 200, otherGym);
+  assert.equal(foundInOtherGym.id, backdated.id);
+  assert.equal(foundInOtherGym.paymentExpiryDate, addCalendarDays(paidOn, 7));
+  assert.equal((await request<RenewalMember>("renewal-member", { pin }, ownerToken)).id, userId);
+  const otherLogin = await request<{ token: string }>("pin-login", { gymId: otherGym, qrKey: otherQr, pin });
+  const otherSession = await firebaseSignIn("signInWithCustomToken", { token: otherLogin.token });
+  const personA = (await gymCollection(gymId, "users").doc(userId).get()).get("personId");
+  const personB = (await gymCollection(otherGym, "users").doc(backdated.id).get()).get("personId");
+  assert.ok(personA && personB && personA !== personB);
+  assert.equal((await adminAuth().verifyIdToken(otherSession)).uid, backdated.id);
+  await request("workout-record", { workoutId }, otherSession, 404);
+  const otherCode = await issueHomeCode(backdated.id, otherGym);
+  const otherHome = await request<{ token: string }>("home-login", { code: otherCode.code, pin });
+  const otherHomeSession = await firebaseSignIn("signInWithCustomToken", { token: otherHome.token });
+  assert.equal((await request<HomeData>("home", {}, otherHomeSession)).user.name, paid.draft.name);
   const history = await request<ReceptionDay>("desk-day", { date: paidOn }, devToken, 200, otherGym);
   assert.equal(history.receivedTotalCents, 350_000);
   assert.deepEqual(history.payments, []);
@@ -646,6 +669,13 @@ test("QR, inscripciones y permisos aislados por gimnasio", async () => {
   await request("start", { routineId }, session, 403);
   await request("home-login", { code: replacement.code, pin }, undefined, 401);
   await request("pin-login", { gymId, qrKey: rotated.searchParams.get("qr"), pin }, undefined, 401);
+  assert.equal((await oldPin.get()).get("active"), false);
+  assert.equal((await request<RenewalMember>("renewal-member", { pin }, devToken, 200, otherGym)).id, backdated.id);
+  await request("member-pin-save", { uid: backdated.id, pin: pendingPin }, devToken, 200, otherGym);
+  await request("home-login", { code: otherCode.code, pin }, undefined, 401);
+  await request("home-login", { code: otherCode.code, pin: pendingPin });
+  assert.equal((await request<RenewalMember>("renewal-member", { pin: pendingPin }, ownerToken)).id, added);
+  assert.equal((await gymCollection(otherGym, "users").doc(backdated.id).get()).get("personId"), personB);
   assert.equal((await gymCollection(gymId, "attendanceLogs").where("userId", "==", userId).get()).size, 1);
   assert.ok((await payment.ref.get()).exists);
 });

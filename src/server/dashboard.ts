@@ -1,12 +1,12 @@
 import type { DocumentSnapshot, Query, Timestamp } from "firebase-admin/firestore";
-import { defaultGymId, type StaffRole } from "@/lib/access";
+import type { StaffRole } from "@/lib/access";
 import type { CollectionEntry, DateOnly, GymMetrics, MemberDetail, MemberRosterPage, MemberRosterQuery, ReceptionDay, RenewalMember, Routine, User } from "@/lib/models";
 import { addCalendarDays, gymDate, isExpired } from "@/lib/rules";
 import { RequestError } from "./errors";
 import { gymCollection } from "./gyms";
 import { db } from "./firebase";
 import { revealPin } from "./pin-vault";
-import { legacyPinOwner, pinKey, pinRef } from "./pins";
+import { activePinOwner, legacyPinOwner, pinAssignment, pinKey } from "./pins";
 
 const pageSize = 15;
 const localMidnight = (date: DateOnly) => new Date(`${date}T00:00:00-03:00`);
@@ -72,9 +72,8 @@ export async function renewalMember(gymId: string, lookup: { uid: string } | { p
 }
 
 async function memberIdFromPin(gymId: string, pin: string): Promise<string | undefined> {
-  const assigned = await pinRef(pinKey(pin)).get();
-  if (assigned.get("active") === true && assigned.get("gymId") === gymId) return assigned.get("uid");
-  return gymId === defaultGymId ? legacyPinOwner(pin) : undefined;
+  const assigned = await pinAssignment(gymId, pinKey(pin));
+  return activePinOwner(assigned, gymId) ?? legacyPinOwner(gymId, pin);
 }
 
 export async function receptionMonth(gymId: string, from: DateOnly, to: DateOnly) {

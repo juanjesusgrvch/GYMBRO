@@ -23,7 +23,8 @@ En **Ingreso**, Desarrollo puede copiar la URL de asistencia, generar e imprimir
 - Desde el QR, el cliente ingresa con su PIN. Para un alta, el equipo abre **Agregar inscripción** desde Recepción o Socios, carga los datos y puede sortear el PIN. Ambos modos crean un socio y registran el plan y el importe. En **El socio ya pagó**, la vigencia se calcula desde la fecha de pago informada. Si falla el cierre, **Inscripciones pendientes de cierre** en Recepción permite retomar los campos guardados.
 - **Socios** muestra diez registros por página y permite buscar por nombre o PIN exacto y filtrar por cuota, género o último plan registrado. Administración y Desarrollo pueden dar de baja a un socio desde su ficha. La baja bloquea su acceso y conserva el historial del gimnasio.
 - Desde **Entrar desde casa**, el socio consulta su perfil y registra series con un código personal y su PIN. El código se genera en **Mi perfil → Acceso desde casa** después de ingresar. Volver a generarlo invalida el anterior. El equipo abre su panel con cuatro toques en **Acceso del equipo** o entrando directamente a `/admin`.
-- Los PIN asignados mediante el flujo nuevo se reservan en toda la base. Los socios anteriores pueden obtener un PIN desde su perfil en Administración. En **Renovar cuota**, el equipo puede buscar por nombre o por PIN exacto y consultar el último pago. Los QR impresos que no incluyan la clave del gimnasio se reemplazan desde el panel.
+- Cada gimnasio asigna y reserva sus propios PIN de cuatro dígitos. El QR y el código personal de acceso desde casa identifican el gimnasio al validar el PIN. Los PIN ya indexados siguen funcionando. Los socios anteriores pueden obtener un PIN desde su perfil en Administración. En **Renovar cuota**, el equipo puede buscar por nombre o PIN y consultar el último pago.
+- Cada alta tiene un ID de socio estable que referencia las cuotas, asistencias y entrenamientos de ese gimnasio. El campo `personId` permite vincular más adelante varias altas de una misma persona mediante un flujo de verificación explícito.
 
 ## Claves del equipo
 
@@ -59,6 +60,14 @@ Usá el flujo de **Claves del equipo** para habilitar Desarrollo. Guardá la cla
 Publicá los índices de `firestore.indexes.json` para el historial de Socios. Configurá `GYMPRO_PIN_VIEW_KEY` con 32 bytes aleatorios codificados en Base64 en el gestor de secretos antes de activar nuevas altas o cambios de PIN. Conservá esa clave para consultar los PIN cifrados. Los PIN anteriores continúan sirviendo para ingresar y se pueden consultar después de asignar uno nuevo desde Socios.
 
 Las fechas de asistencia y renovación se calculan en Buenos Aires. El día indicado como vencimiento es el primer día fuera de vigencia. Un mes de cuota equivale a 30 días. La asistencia registra una visita por socio y por día exclusivamente cuando se valida el enlace del QR o NFC del gimnasio junto con el PIN. El perfil y el registro de rutinas se pueden usar desde casa sin sumar una visita.
+
+### Habilitar el ingreso en Firebase App Hosting
+
+1. En **Firebase → App Hosting → gymbro → Settings → Environment**, configurá `FIREBASE_PROJECT_ID=gympro-ce7eb`. Confirmá que las variables web `NEXT_PUBLIC_FIREBASE_*` apuntan al mismo proyecto y que no hay variables de emulador. App Hosting usa la cuenta de servicio del backend mediante Application Default Credentials. Quitá cualquier referencia a un archivo local en `GOOGLE_APPLICATION_CREDENTIALS`.
+2. Vinculá desde Secret Manager `PIN_PEPPER` y `STAFF_KEY_PEPPER` con los mismos valores que se usaron para crear los PIN y las reservas de claves existentes. Configurá también `GYMPRO_PIN_VIEW_KEY` antes de dar altas o cambiar PIN. Si ya existe una clave de consulta, conservála. Si es la primera, debe contener 32 bytes aleatorios codificados en Base64. Estos valores son secretos del servidor.
+3. Si los logs indican falta de permisos de Auth, verificá que la cuenta de servicio de ejecución pueda consultar y administrar Firebase Authentication. Si indican `iam.serviceAccounts.signBlob`, habilitá IAM Service Account Credentials API y otorgá **Service Account Token Creator** a la cuenta de ejecución sobre la cuenta firmante. Con la detección predeterminada son la misma cuenta. Limitá ese permiso a la cuenta de servicio.
+4. Seleccioná **Save and deploy** y esperá a que el rollout quede activo. Verificá primero el acceso de Desarrollo en `/admin`. Desde **Gimnasios → Configuración → Claves del equipo** podés gestionar las cuentas de Administrador e Instructor. Elegí un gimnasio y usá **Recepción → Agregar inscripción** para dar de alta un socio y asignarle un PIN.
+5. Probá el PIN con el enlace vigente en **Ingreso** cuando haya una asistencia real que registrar. El perfil del socio ya existe en Firestore y su usuario de Firebase Auth aparece después de su primer ingreso exitoso. Para acceso desde casa, el socio genera el código en **Mi perfil → Acceso desde casa** tras ingresar.
 
 ## Verificación
 

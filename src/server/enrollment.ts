@@ -6,7 +6,7 @@ import type { DeskData, EnrollmentDraft, EnrollmentPayment, User } from "@/lib/m
 import { RequestError } from "./errors";
 import { db } from "./firebase";
 import { gymCollection, requireGym } from "./gyms";
-import { legacyPinInUse, pinDigest, pinKey, pinRef, randomPin } from "./pins";
+import { legacyPinInUse, pinAssignment, pinDigest, pinKey, pinRef, randomPin } from "./pins";
 import { revealPin, sealPin } from "./pin-vault";
 
 export function signInFeed(gymId: string) {
@@ -73,15 +73,16 @@ export async function reservePin(gymId: string, ticketId: string) {
     if (tried.has(pin)) continue;
     tried.add(pin);
     const key = pinKey(pin);
-    const ref = pinRef(key);
-    if ((await ref.get()).get("uid") || await legacyPinInUse(pin)) continue;
+    const ref = pinRef(gymId, key);
+    if (await legacyPinInUse(gymId, pin)) continue;
     const now = Date.now();
     const available = await db().runTransaction(async (tx) => {
-      const [pending, existing] = await tx.getAll(ticket, ref);
+      const pending = await tx.get(ticket);
       if (!pending.exists) throw new RequestError(404, "La solicitud ya no está pendiente.");
+      const existing = await pinAssignment(gymId, key, tx);
       if (existing.get("uid") || ((existing.get("reservedUntil") as Timestamp | undefined)?.toMillis() ?? 0) > now) return false;
       const previousKey = pending.get("reservedPinKey") as string | undefined;
-      const previous = previousKey && previousKey !== key ? await tx.get(pinRef(previousKey)) : null;
+      const previous = previousKey && previousKey !== key ? await pinAssignment(gymId, previousKey, tx) : null;
       if (previous?.get("ticketId") === ticketId && previous?.get("gymId") === gymId && !previous?.get("uid")) tx.delete(previous.ref);
       tx.set(ref, { gymId, ticketId, reservedUntil: Timestamp.fromMillis(now + 15 * 60_000) });
       tx.update(ticket, { reservedPinKey: key });
@@ -104,16 +105,17 @@ export async function closeTicket(gymId: string, ticketId: string, profile: { na
   const ticket = gymCollection(gymId, "enrollTickets").doc(ticketId);
   const completed = gymCollection(gymId, "completedEnrollments").doc(ticketId);
   const key = pinKey(pin);
-  const assigned = pinRef(key);
+  const assigned = pinRef(gymId, key);
   const uid = randomUUID();
   const user = gymCollection(gymId, "users").doc(uid);
   const initialPayment = gymCollection(gymId, "renewalOperations").doc(`${uid}_${ticketId}`);
   const salt = randomBytes(16).toString("hex");
   const hash = (await pinDigest(pin, salt)).toString("hex");
-  const existingLegacy = await legacyPinInUse(pin);
+  const existingLegacy = await legacyPinInUse(gymId, pin);
 
   return store.runTransaction(async (tx) => {
-    const [pending, done, taken] = await tx.getAll(ticket, completed, assigned);
+    const [pending, done] = await tx.getAll(ticket, completed);
+    const taken = await pinAssignment(gymId, key, tx);
     if (done.exists) {
       const id = done.get("uid") as string;
       if (done.get("pinKey") === key && taken.get("uid") === id && taken.get("active") === true) return { id };
@@ -123,17 +125,17 @@ export async function closeTicket(gymId: string, ticketId: string, profile: { na
     const holdsPin = taken.get("ticketId") === ticketId && taken.get("gymId") === gymId;
     const reserved = ((taken.get("reservedUntil") as Timestamp | undefined)?.toMillis() ?? 0) > Date.now();
     if ((taken.get("uid") && taken.get("uid") !== uid) || (reserved && !holdsPin) || existingLegacy) {
-      throw new RequestError(409, "Ese PIN ya está ocupado. Elegí otro o sorteá uno.");
+      throw new RequestError(409, "Ese PIN ya está ocupado en este gimnasio. Elegí otro o sorteá uno.");
     }
     const loginId = `socio-${uid.slice(0, 24)}`;
     const credentials = gymCollection(gymId, "memberCredentials").doc(loginId);
     const previousKey = pending.get("reservedPinKey") as string | undefined;
-    const previous = previousKey && previousKey !== key ? await tx.get(pinRef(previousKey)) : null;
+    const previous = previousKey && previousKey !== key ? await pinAssignment(gymId, previousKey, tx) : null;
     if (previous?.get("ticketId") === ticketId && previous?.get("gymId") === gymId && !previous?.get("uid")) tx.delete(previous.ref);
-    const enrolled: User = { ...details, id: uid, loginId, role: "client", gymId, currentWeight: null, paymentExpiryDate: expiry };
+    const enrolled: User = { ...details, id: uid, personId: uid, loginId, role: "client", gymId, currentWeight: null, paymentExpiryDate: expiry };
     tx.create(user, { ...enrolled, lastPlanId: payment.plan.id });
     if (gymId !== defaultGymId) {
-      tx.set(store.collection("users").doc(uid), { id: uid, role: "client", gymId }, { merge: true });
+      tx.set(store.collection("users").doc(uid), { id: uid, personId: enrolled.personId, role: "client", gymId }, { merge: true });
     }
     tx.create(initialPayment, { ...payment, paidOn, days: payment.plan.days, userId: uid, date, recordedAt: Timestamp.fromDate(now), paymentExpiryDate: expiry });
     tx.set(credentials, { uid, salt, hash, pinKey: key, sealedPin: sealPin(pin, gymId, uid) });
