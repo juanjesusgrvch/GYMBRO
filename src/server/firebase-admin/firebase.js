@@ -21,8 +21,9 @@ export function storageBucket() {
   if (emulator && !process.env.FIREBASE_STORAGE_EMULATOR_HOST && !process.env.STORAGE_EMULATOR_HOST) {
     process.env.FIREBASE_STORAGE_EMULATOR_HOST = "127.0.0.1:9199";
   }
-  const bucket = process.env.FIREBASE_STORAGE_BUCKET || process.env.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET ||
-    (emulator ? `${process.env.FIREBASE_PROJECT_ID}.appspot.com` : undefined);
+  const projectId = app().options.projectId;
+  const bucket = process.env.FIREBASE_STORAGE_BUCKET || (emulator ? `${projectId}.appspot.com`
+    : process.env.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET || (projectId === "gympro-ce7eb" ? "gympro-ce7eb.firebasestorage.app" : undefined));
   if (!bucket) throw new RequestError(503, "El almacenamiento de imágenes todavía no está configurado.");
   return getStorage(app()).bucket(bucket);
 }

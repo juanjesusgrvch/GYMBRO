@@ -1,17 +1,23 @@
 import { defaultGymId } from "@/lib/access";
+import { variantLabel } from "@/lib/exercise-search";
 import { FieldValue, Timestamp } from "firebase-admin/firestore";
 import type {
-  Exercise, RecordedSet, Routine, TrainingData, VariantProgress, WorkoutLog, WorkoutSet,
+  RecordedSet, Routine, TrainingData, VariantProgress, WorkoutLog, WorkoutSet,
 } from "@/lib/models";
 import { nextRecord } from "@/lib/rules";
+import { seriesUnit } from "@/lib/routine-options";
 import { RequestError } from "./errors";
+import { exerciseRefs, readExercise } from "./exercises";
 import { db } from "./firebase";
 import { gymCollection } from "./gyms";
 
-type StoredWorkout = WorkoutLog<Timestamp> & { routineSnapshot: Routine };
+import { allowsWeight, completedExerciseSets } from "@/lib/workout-sets";
+import type { WorkoutHistoryPage } from "@/lib/models";
+
+type StoredWorkout = WorkoutLog<Timestamp> & { routineSnapshot: Routine; lastSaveKey?: string };
 type SeriesInput = RecordedSet & { workoutId: string; index: number };
 
-function serializeWorkout({ date, routineSnapshot: _, ...workout }: StoredWorkout): WorkoutLog {
+function serializeWorkout({ date, routineSnapshot: _, lastSaveKey: _key, ...workout }: StoredWorkout): WorkoutLog {
   return { ...workout, date: date.toDate().toISOString() };
 }
 
@@ -42,13 +48,109 @@ export async function startWorkout(uid: string, routineId: string, gymId = defau
     return next;
   });
 
-  const refs = workout.routineSnapshot.exercises.map(({ baseExerciseId }) => gymCollection(gymId, "exerciseBank").doc(baseExerciseId));
-  const exercises = (await store.getAll(...refs)).map((doc) => {
-    if (!doc.exists) throw new RequestError(409, "Hay un ejercicio que ya no está disponible.");
-    return doc.data() as Exercise;
-  });
+  return trainingData(workout, gymId);
+}
 
+async function trainingData(workout: StoredWorkout, gymId: string): Promise<TrainingData> {
+  const assigned = workout.routineSnapshot.exercises;
+  const unique = [...new Map(assigned.map((item) => [item.baseExerciseId, item])).values()];
+  const refs = unique.flatMap(({ baseExerciseId }) => exerciseRefs(baseExerciseId, gymId));
+  const records = refs.length ? await db().getAll(...refs) : [];
+  const exercises = unique.map((item, index) => {
+    const current = readExercise(records[index * 2], records[index * 2 + 1]);
+    const exercise = current ?? item.exerciseSnapshot;
+    if (!exercise) throw new RequestError(409, "Hay un ejercicio que ya no está disponible.");
+    const { createdBy: _, ...details } = exercise;
+    const known = new Set(details.variants.map(({ variantId }) => variantId));
+    return { ...details, variants: [...details.variants, ...(item.exerciseSnapshot?.variants.filter(({ variantId }) => !known.has(variantId)) ?? [])] };
+  });
   return { routine: workout.routineSnapshot, exercises, workout: serializeWorkout(workout) };
+}
+
+export async function workoutRecord(uid: string, workoutId: string, gymId: string) {
+  const doc = await gymCollection(gymId, "workoutLogs").doc(workoutId).get();
+  const workout = doc.data() as StoredWorkout | undefined;
+  if (!workout || workout.userId !== uid) throw new RequestError(404, "Entrenamiento inexistente.");
+  return trainingData(workout, gymId);
+}
+
+export async function resumeWorkout(uid: string, routineId: string, gymId: string) {
+  const active = await activeWorkout(uid, routineId, gymId).get();
+  if (!active.exists) return null;
+  const data = await workoutRecord(uid, active.get("workoutId"), gymId);
+  return data.workout.finished ? null : data;
+}
+
+export async function completedWorkouts(uid: string, gymId: string) {
+  const docs = await gymCollection(gymId, "workoutLogs").where("userId", "==", uid).where("finished", "==", true).get();
+  return docs.docs.map((doc) => doc.data() as StoredWorkout)
+    .sort((a, b) => b.date.toMillis() - a.date.toMillis() || b.id.localeCompare(a.id));
+}
+
+export async function workoutExerciseIds(uid: string, gymId: string) {
+  const workouts = await completedWorkouts(uid, gymId);
+  return [...new Set(workouts.flatMap((workout) =>
+    completedExerciseSets(workout.routineSnapshot, workout.series).map(({ exerciseId }) => exerciseId)))];
+}
+
+export async function workoutHistory(uid: string, gymId: string, page: number, exerciseId?: string, variantId?: string): Promise<WorkoutHistoryPage> {
+  const workouts = await completedWorkouts(uid, gymId);
+  let latest: WorkoutSet | null = null;
+  let best: WorkoutSet | null = null;
+  const rows = workouts.flatMap((workout) => {
+    const sets = exerciseId ? completedExerciseSets(workout.routineSnapshot, workout.series).filter((set) =>
+      set.exerciseId === exerciseId && (!variantId || set.variantId === variantId)) : [];
+    if (exerciseId && !sets.length) return [];
+    if (sets.length) latest ??= sets.at(-1)!;
+    for (const set of sets) best = nextRecord(best, set);
+    return [{ id: workout.id, date: workout.date.toDate().toISOString(), routineName: workout.routineSnapshot.routineName, sets }];
+  });
+  const pageCount = Math.max(1, Math.ceil(rows.length / 10));
+  const current = Math.min(page, pageCount);
+  return { rows: rows.slice((current - 1) * 10, current * 10), page: current, pageCount, total: rows.length, latest, best };
+}
+
+export async function saveWorkoutRecord(uid: string, { workoutId, rows, revision, saveKey }: {
+  workoutId: string; rows: RecordedSet[]; revision: number; saveKey: string;
+}, gymId: string, staff: boolean) {
+  const ref = gymCollection(gymId, "workoutLogs").doc(workoutId);
+  return db().runTransaction(async (tx) => {
+    const doc = await tx.get(ref);
+    const log = doc.data() as StoredWorkout | undefined;
+    if (!log || log.userId !== uid || (staff && !log.finished)) throw new RequestError(404, "Entrenamiento inexistente.");
+    if (log.lastSaveKey === saveKey) return serializeWorkout(log);
+    if ((log.revision ?? 0) !== revision) throw new RequestError(409, "El registro cambió. Cerralo y volvé a abrirlo para ver los cambios.");
+    const active = activeWorkout(uid, log.routineId, gymId);
+    const activeDoc = log.finished ? null : await tx.get(active);
+    const unique = [...new Set(log.routineSnapshot.exercises.map(({ baseExerciseId }) => baseExerciseId))];
+    const docs = await tx.getAll(...unique.flatMap((id) => exerciseRefs(id, gymId)));
+    const counts = new Map<string, number>();
+    const groups = new Map<string, StoredWorkout["exercises"][number]>();
+    const series = rows.map(({ exerciseId, variantId, slotId, weight, reps }) => {
+      const item = log.routineSnapshot.exercises.find((entry) => entry.baseExerciseId === exerciseId && entry.slotId === slotId);
+      const index = unique.indexOf(exerciseId);
+      const current = item && readExercise(docs[index * 2], docs[index * 2 + 1]);
+      const exercise = current ?? item?.exerciseSnapshot;
+      const variant = exercise?.variants.find((entry) => entry.variantId === variantId)
+        ?? item?.exerciseSnapshot?.variants.find((entry) => entry.variantId === variantId);
+      const slot = slotId ?? exerciseId;
+      const count = (counts.get(slot) ?? 0) + 1;
+      if (!item || !exercise || !variant || count > item.targetSets) throw new RequestError(400, "Revisá las series y las variantes de la rutina.");
+      counts.set(slot, count);
+      const unit = seriesUnit(item.setGoal);
+      const set = { weight: allowsWeight(exercise, variant) ? weight : 0, reps, ...(unit ? { unit } : {}) };
+      const key = `${slot}/${variantId}`;
+      const group = groups.get(key) ?? { exerciseId, variantId, variantNameSnapshot: variantLabel(variant),
+        ...(slotId ? { slotId } : {}), sets: [] };
+      group.sets.push(set);
+      groups.set(key, group);
+      return { exerciseId, variantId, ...(slotId ? { slotId } : {}), ...set };
+    });
+    const fields = { series, exercises: [...groups.values()], finished: true, revision: revision + 1, lastSaveKey: saveKey };
+    if (activeDoc?.get("workoutId") === workoutId) tx.delete(active);
+    tx.update(ref, fields);
+    return serializeWorkout({ ...log, ...fields });
+  });
 }
 
 function progressRef(uid: string, exerciseId: string, variantId: string, gymId: string) {
@@ -56,53 +158,77 @@ function progressRef(uid: string, exerciseId: string, variantId: string, gymId: 
 }
 
 export async function getProgress(
-  uid: string, exerciseId: string, variantId: string, workoutId: string, gymId = defaultGymId
+  uid: string, exerciseId: string, variantId: string, workoutId: string, gymId = defaultGymId, includeHistory = false
 ): Promise<VariantProgress> {
+  const log = await gymCollection(gymId, "workoutLogs").doc(workoutId).get();
+  const workout = log.data() as StoredWorkout | undefined;
+  if (!workout || workout.userId !== uid) throw new RequestError(404, "Entrenamiento inexistente.");
+
+  const assigned = workout.routineSnapshot.exercises.find((item) => item.baseExerciseId === exerciseId);
+  if (!assigned) throw new RequestError(404, "Ejercicio inexistente en esta rutina.");
+
+  const [global, legacy] = await db().getAll(...exerciseRefs(exerciseId, gymId));
+  const exercise = readExercise(global, legacy) ?? assigned.exerciseSnapshot;
+  if (!exercise?.variants.some((variant) => variant.variantId === variantId)) {
+    throw new RequestError(404, "Variante inexistente en esta rutina.");
+  }
+
   const ref = progressRef(uid, exerciseId, variantId, gymId);
   const [summary, recent] = await Promise.all([
     ref.get(),
-    ref.collection("sessions").orderBy("updatedAt", "desc").limit(2).get(),
+    ref.collection("sessions").orderBy("updatedAt", "desc").limit(includeHistory ? 11 : 2).get(),
   ]);
+  const past = recent.docs.filter((doc) => doc.id !== workoutId);
   return {
-    last: recent.docs.find((doc) => doc.id !== workoutId)?.get("last") as WorkoutSet | undefined ?? null,
+    last: past[0]?.get("last") as WorkoutSet | undefined ?? null,
     record: summary.get("record") as WorkoutSet | undefined ?? null,
+    ...(includeHistory ? { history: past.slice(0, 10).map((doc) => ({
+      date: (doc.get("updatedAt") as Timestamp | undefined)?.toDate().toISOString() ?? null,
+      sets: ((doc.get("sets") ?? [doc.get("last")]) as (WorkoutSet | undefined)[]).flatMap((set) =>
+        set ? [{ weight: set.weight, reps: set.reps, ...(set.unit ? { unit: set.unit } : {}) }] : []),
+    })) } : {}),
   };
 }
 
 export async function saveSeries(uid: string, input: SeriesInput, gymId = defaultGymId): Promise<WorkoutLog> {
-  const { workoutId, exerciseId, variantId, weight, reps, index } = input;
+  const { workoutId, exerciseId, variantId, weight, reps, index, slotId } = input;
   const store = db();
   const workoutRef = gymCollection(gymId, "workoutLogs").doc(workoutId);
-  const exerciseRef = gymCollection(gymId, "exerciseBank").doc(exerciseId);
+  const refs = exerciseRefs(exerciseId, gymId);
   const progress = progressRef(uid, exerciseId, variantId, gymId);
   const session = progress.collection("sessions").doc(workoutId);
   return store.runTransaction(async (tx) => {
-    const [log, catalog, summary] = await tx.getAll(workoutRef, exerciseRef, progress);
+    const [log, global, legacy, summary] = await tx.getAll(workoutRef, ...refs, progress);
     const workout = log.data() as StoredWorkout | undefined;
     if (!workout || workout.userId !== uid) throw new RequestError(404, "Entrenamiento inexistente.");
 
+    const candidates = workout.routineSnapshot.exercises.filter((item) => item.baseExerciseId === exerciseId);
+    const target = slotId ? candidates.find((item) => item.slotId === slotId)
+      : candidates.length === 1 ? candidates[0] : candidates.find((item) => item.defaultVariantId === variantId);
     const existing = workout.series[index];
-    if (existing?.exerciseId === exerciseId && existing.variantId === variantId &&
+    if (target && existing?.exerciseId === exerciseId && existing.slotId === target.slotId && existing.variantId === variantId &&
         existing.weight === weight && existing.reps === reps) return serializeWorkout(workout);
     if (workout.finished || index !== workout.series.length) {
       throw new RequestError(409, "El entrenamiento cambió. Recargalo para continuar.");
     }
 
-    const target = workout.routineSnapshot.exercises.find((item) => item.baseExerciseId === exerciseId)?.targetSets;
-    const recorded = workout.series.filter((set) => set.exerciseId === exerciseId).length;
-    const variant = (catalog.data() as Exercise | undefined)?.variants.find((item) => item.variantId === variantId);
-    if (!target || recorded >= target || !variant) throw new RequestError(400, "La serie no corresponde a la rutina.");
+    const recorded = workout.series.filter((set) => set.exerciseId === exerciseId && set.slotId === target?.slotId).length;
+    const variant = (readExercise(global, legacy) ?? target?.exerciseSnapshot)?.variants.find((item) => item.variantId === variantId);
+    if (!target || recorded >= target.targetSets || !variant) throw new RequestError(400, "La serie no corresponde a la rutina.");
 
-    const set = { weight, reps };
-    const entry = workout.exercises.find((item) => item.exerciseId === exerciseId && item.variantId === variantId);
+    const unit = seriesUnit(target.setGoal);
+    const set: WorkoutSet = { weight, reps, ...(unit ? { unit } : {}) };
+    const slot = target.slotId ? { slotId: target.slotId } : {};
+    const entry = workout.exercises.find((item) => item.exerciseId === exerciseId && item.slotId === target.slotId && item.variantId === variantId);
     if (entry) entry.sets.push(set);
-    else workout.exercises.push({ exerciseId, variantId, variantNameSnapshot: variant.variantName, sets: [set] });
-    workout.series.push({ exerciseId, variantId, ...set });
-    tx.update(workoutRef, { exercises: workout.exercises, series: workout.series });
+    else workout.exercises.push({ exerciseId, variantId, ...slot, variantNameSnapshot: variantLabel(variant), sets: [set] });
+    workout.series.push({ exerciseId, variantId, ...slot, ...set });
+    workout.revision = (workout.revision ?? 0) + 1;
+    tx.update(workoutRef, { exercises: workout.exercises, series: workout.series, revision: workout.revision });
     tx.set(progress, {
       last: set, record: nextRecord(summary.get("record") ?? null, set), updatedAt: FieldValue.serverTimestamp(),
     });
-    tx.set(session, { last: set, updatedAt: FieldValue.serverTimestamp() });
+    tx.set(session, { last: set, sets: FieldValue.arrayUnion({ ...set, index }), updatedAt: FieldValue.serverTimestamp() }, { merge: true });
     return serializeWorkout(workout);
   });
 }

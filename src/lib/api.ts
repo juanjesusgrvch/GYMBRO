@@ -7,9 +7,18 @@ export class ApiError extends Error {
 }
 
 export async function api<T>(action: string, body: object = {}, gymId?: string): Promise<T> {
+  return authenticatedRequest<T>("default", action, body, gymId);
+}
+
+export async function gymApi<T>(action: string, body: object = {}, gymId?: string): Promise<T> {
+  return authenticatedRequest<T>("gym", action, body, gymId);
+}
+
+async function authenticatedRequest<T>(mode: "default" | "gym", action: string, body: object, gymId?: string): Promise<T> {
   const headers: HeadersInit = { "Content-Type": "application/json" };
   if (gymId) headers["X-Gym-Id"] = gymId;
-  const user = clientAuth().currentUser;
+  const auth = clientAuth(mode);
+  const user = auth.currentUser;
   if (!user) throw new ApiError(401, "Iniciá sesión para continuar.");
   headers.Authorization = `Bearer ${await user.getIdToken()}`;
   let response: Response;
@@ -18,10 +27,10 @@ export async function api<T>(action: string, body: object = {}, gymId?: string):
   } catch {
     throw new Error("No pudimos conectar. Revisá tu conexión y volvé a intentar.");
   }
-  const data = await response.json().catch(() => null);
-  if (!response.ok || data === null) {
-    if (response.status === 401 && clientAuth().currentUser === user) {
-      await clientAuth().signOut().catch(() => {});
+  const data = await response.json().catch(() => undefined);
+  if (!response.ok || data === undefined) {
+    if (response.status === 401 && auth.currentUser === user) {
+      await auth.signOut().catch(() => {});
     }
     throw new ApiError(response.status, data?.message ?? "No pudimos completar la operación.");
   }

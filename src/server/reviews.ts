@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import sharp from "sharp";
-import { maxReviewBackgroundBytes, reviewPath, type ReviewSettings } from "@/lib/reviews";
+import { hostedGymproOrigin, maxReviewBackgroundBytes, reviewPath, type ReviewSettings } from "@/lib/reviews";
 import { RequestError } from "./errors";
 import { db, storageBucket } from "./firebase";
 import { gymCollection } from "./gyms";
@@ -27,12 +27,22 @@ export async function publicReview(gymId: string) {
   };
 }
 
-export async function reviewSettings(gymId: string, gymName: string, origin: string): Promise<ReviewSettings> {
+export async function reviewSettings(gymId: string, gymName: string): Promise<ReviewSettings> {
   const review = await publicReview(gymId);
   return {
     ...(review ?? { name: gymName, mapsUrl: "", backgroundUrl: null }),
-    pageUrl: new URL(reviewPath(gymId), process.env.GYMPRO_PUBLIC_ORIGIN || origin).toString(),
+    pageUrl: new URL(reviewPath(gymId), hostedGymproOrigin).toString(),
   };
+}
+
+export async function saveReviewMaps(gymId: string, gymName: string, mapsUrl: string) {
+  const ref = reviewRef(gymId);
+  await db().runTransaction(async (tx) => {
+    const current = await tx.get(ref);
+    if (current.exists) tx.update(ref, { mapsUrl });
+    else tx.create(ref, { name: gymName, mapsUrl, backgroundId: null } satisfies Review);
+  });
+  return reviewSettings(gymId, gymName);
 }
 
 export async function saveReview(gymId: string, { name, mapsUrl, background }: ReviewInput) {

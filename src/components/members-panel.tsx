@@ -1,0 +1,309 @@
+"use client";
+
+import { useCallback, useEffect, useState, type FormEvent } from "react";
+import type { StaffRole } from "@/lib/access";
+import type { AdminData, MemberDetail, MemberFilters, MemberRosterPage, MemberRosterRow, Routine, TrainingPlan } from "@/lib/models";
+import { addCalendarDays } from "@/lib/rules";
+import { errorMessage } from "@/lib/api";
+import { DashboardDialog, MemberFields, localDate, money } from "./dashboard-fields";
+import { EnrollmentConfirmation, EnrollmentDialog, useEnrollmentDialog } from "./enrollment-dialog";
+import { RoutineEditor } from "./routine-editor";
+import { Loading, Notice } from "./shared";
+import { useStaffApi } from "./staff-access";
+
+function expiryLabel(expiry: MemberRosterRow["paymentExpiryDate"], today: AdminData["today"]) {
+  if (!expiry) return "Cuota pendiente";
+  const date = expiry.split("-").reverse().join("/");
+  if (expiry <= today) return `Cuota vencida el ${date}`;
+  return expiry < addCalendarDays(today, 3) ? `Próximo a vencer el ${date}` : `Cuota vigente hasta el ${date}`;
+}
+
+export function MembersPanel({ role, data, refresh, onEnrollmentChanged }: {
+  role: StaffRole; data: AdminData; refresh: () => Promise<void>; onEnrollmentChanged: () => void;
+}) {
+  const api = useStaffApi();
+  const enrollment = useEnrollmentDialog();
+  const [roster, setRoster] = useState<MemberRosterPage>();
+  const [selected, setSelected] = useState<MemberRosterRow>();
+  const [searchMode, setSearchMode] = useState<"name" | "pin">("name");
+  const [term, setTerm] = useState("");
+  const [search, setSearch] = useState<{ name?: string; pin?: string }>({});
+  const [filters, setFilters] = useState<MemberFilters>({});
+  const [showFilters, setShowFilters] = useState(false);
+  const [page, setPage] = useState(1);
+  const [plans, setPlans] = useState<TrainingPlan[]>([]);
+  const [planError, setPlanError] = useState("");
+  const [error, setError] = useState("");
+  const [reload, setReload] = useState(0);
+  const [closedPin, setClosedPin] = useState("");
+  const [notice, setNotice] = useState("");
+
+  useEffect(() => {
+    let current = true;
+    api<TrainingPlan[]>("plans").then((value) => { if (current) setPlans(value); })
+      .catch((reason) => { if (current) setPlanError(errorMessage(reason)); });
+    return () => { current = false; };
+  }, [api]);
+
+  useEffect(() => {
+    let current = true;
+    setRoster(undefined);
+    setError("");
+    api<MemberRosterPage>("members", { page, ...search, ...filters }).then((value) => { if (current) setRoster(value); })
+      .catch((reason) => { if (current) setError(errorMessage(reason)); });
+    return () => { current = false; };
+  }, [api, search, filters, page, reload]);
+
+  const filterCount = Object.values(filters).filter(Boolean).length;
+  const first = roster ? (roster.page - 1) * 10 + 1 : 1;
+
+  function submitSearch(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const value = term.trim();
+    setPage(1);
+    setSearch(value ? { [searchMode]: value } : {});
+  }
+
+  async function refreshRoster() {
+    setReload((current) => current + 1);
+    await refresh();
+  }
+
+  return <section className="admin-panel editor">
+    <div className="desk-heading"><h2>Socios dados de alta</h2>
+      <button className="button button-primary" type="button" disabled={enrollment.pending} onClick={() => {
+        setNotice("");
+        setClosedPin("");
+        void enrollment.open();
+      }}>Agregar inscripción</button>
+    </div>
+    <form className="member-directory-search" role="search" onSubmit={submitSearch}>
+      <label>Buscar por<select value={searchMode} onChange={(event) => {
+        setSearchMode(event.target.value === "pin" ? "pin" : "name");
+        setTerm("");
+        setSearch({});
+        setPage(1);
+      }}><option value="name">Nombre</option><option value="pin">PIN</option></select></label>
+      <label>{searchMode === "pin" ? "PIN de 4 dígitos" : "Nombre del socio"}
+        <input type={searchMode === "pin" ? "password" : "search"} autoComplete="off"
+          maxLength={searchMode === "pin" ? 4 : 100} inputMode={searchMode === "pin" ? "numeric" : "search"}
+          pattern={searchMode === "pin" ? "[0-9]{4}" : undefined} value={term} onChange={(event) => setTerm(event.target.value)} />
+      </label>
+      <div className="staff-key-actions">
+        <button className="button button-secondary" type="submit">Buscar</button>
+        <button className="button button-secondary" type="button" onClick={() => setShowFilters(true)}>
+          {filterCount ? `Filtros (${filterCount})` : "Filtros"}
+        </button>
+        {(term || search.name || search.pin) && <button className="button button-quiet" type="button" onClick={() => {
+          setTerm(""); setSearch({}); setPage(1);
+        }}>Limpiar búsqueda</button>}
+      </div>
+    </form>
+    {(enrollment.error || error || planError) && <Notice>{enrollment.error || error || planError}</Notice>}
+    {notice && <Notice kind="success">{notice}</Notice>}
+    {closedPin && <EnrollmentConfirmation pin={closedPin} hide={() => setClosedPin("")} />}
+    {!roster && !error && <Loading />}
+    {roster && (roster.rows.length ? <>
+      <ol className="member-directory ticket-list" start={first} key={roster.page} aria-label="Listado de socios">
+        {roster.rows.map((row, index) => <li key={row.id}><button className="button button-secondary" type="button" onClick={() => setSelected(row)}>
+          <span className="member-row-name"><span aria-hidden="true">{first + index}</span><strong>{row.name}</strong></span>
+          <span>{expiryLabel(row.paymentExpiryDate, data.today)}</span>
+        </button></li>)}
+      </ol>
+      <nav className="desk-heading member-pagination" aria-label="Páginas de socios">
+        <span aria-live="polite">Página {roster.page} de {roster.pageCount} · {roster.total} socios</span>
+        <div className="staff-key-actions">
+          <button className="button button-secondary" type="button" disabled={roster.page === 1}
+            onClick={() => setPage(roster.page - 1)}>Anterior</button>
+          <button className="button button-secondary" type="button" disabled={roster.page === roster.pageCount}
+            onClick={() => setPage(roster.page + 1)}>Siguiente</button>
+        </div>
+      </nav>
+    </> : <p className="muted">No encontramos socios con esos criterios.</p>)}
+    {error && <button className="button button-secondary" type="button" onClick={() => setReload((current) => current + 1)}>Reintentar</button>}
+    {showFilters && <MemberFiltersDialog filters={filters} plans={plans} close={() => setShowFilters(false)}
+      apply={(next) => { setFilters(next); setPage(1); setShowFilters(false); }} />}
+    {enrollment.ticket && <EnrollmentDialog ticket={enrollment.ticket} plans={plans} dismiss={enrollment.dismiss}
+      onFailed={onEnrollmentChanged} onClosed={(pin) => {
+        enrollment.dismiss();
+        setClosedPin(pin);
+        setPage(1);
+        onEnrollmentChanged();
+        void refreshRoster().catch((reason) => setError(errorMessage(reason)));
+      }} />}
+    {selected && <MemberDialog key={selected.id} row={selected} role={role} data={data}
+      refresh={refreshRoster} close={() => setSelected(undefined)} onDeleted={() => {
+        setSelected(undefined);
+        setNotice("Socio dado de baja. Su historial se conserva.");
+        void refreshRoster().catch((reason) => setError(errorMessage(reason)));
+      }} />}
+  </section>;
+}
+
+function MemberFiltersDialog({ filters, plans, close, apply }: {
+  filters: MemberFilters; plans: TrainingPlan[]; close: () => void; apply: (filters: MemberFilters) => void;
+}) {
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const fields = new FormData(event.currentTarget);
+    const status = fields.get("status") as MemberFilters["status"] | "";
+    const gender = fields.get("gender") as MemberFilters["gender"] | "";
+    const planId = String(fields.get("planId") ?? "");
+    apply({ status: status || undefined, gender: gender || undefined, planId: planId || undefined });
+  }
+  return <DashboardDialog title="Filtrar socios" close={close}>
+    <form className="editor" onSubmit={submit}>
+      <label>Estado de la cuota<select name="status" defaultValue={filters.status ?? ""}>
+        <option value="">Todos</option><option value="active">Activos</option><option value="expired">Vencidos</option>
+        <option value="expiring">Próximos a vencer en menos de 3 días</option>
+      </select></label>
+      <label>Género<select name="gender" defaultValue={filters.gender ?? ""}>
+        <option value="">Todos</option><option value="M">Masculino</option><option value="F">Femenino</option><option value="X">X</option>
+      </select></label>
+      <label>Último plan registrado<select name="planId" defaultValue={filters.planId ?? ""}>
+        <option value="">Todos los planes</option>
+        {plans.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
+      </select></label>
+      <div className="staff-key-actions">
+        <button className="button button-primary" type="submit">Aplicar filtros</button>
+        <button className="button button-quiet" type="button" onClick={() => apply({})}>Quitar filtros</button>
+      </div>
+    </form>
+  </DashboardDialog>;
+}
+
+function MemberDialog({ row, role, data, refresh, close, onDeleted }: {
+  row: MemberRosterRow; role: StaffRole; data: AdminData; refresh: () => Promise<void>; close: () => void; onDeleted: () => void;
+}) {
+  const api = useStaffApi();
+  const [detail, setDetail] = useState<MemberDetail>();
+  const [page, setPage] = useState(0);
+  const [routines, setRoutines] = useState(false);
+  const [editing, setEditing] = useState<Routine>();
+  const [profileOpen, setProfileOpen] = useState(false);
+  const [pin, setPin] = useState<string | null>();
+  const [action, setAction] = useState("");
+  const [error, setError] = useState("");
+  const get = useCallback(() => api<MemberDetail>("member-detail", { uid: row.id, page }), [api, row.id, page]);
+  useEffect(() => {
+    let active = true;
+    get().then((result) => { if (active) setDetail(result); })
+      .catch((reason) => { if (active) setError(errorMessage(reason)); });
+    return () => { active = false; };
+  }, [get]);
+
+  async function reload() {
+    setDetail(await get());
+    await refresh();
+  }
+
+  async function run(label: string, task: () => Promise<void>) {
+    setError("");
+    setAction(label);
+    try { await task(); } catch (reason) { setError(errorMessage(reason)); }
+    finally { setAction(""); }
+  }
+
+  function changePin(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const next = new FormData(form).get("pin");
+    void run("pin", async () => {
+      await api("member-pin-save", { uid: row.id, pin: next });
+      form.reset();
+      setPin(String(next));
+    });
+  }
+
+  function changeProfile(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const fields = new FormData(event.currentTarget);
+    void run("profile", async () => {
+      await api("member-profile-save", { uid: row.id, name: fields.get("name"),
+        birthYear: Number(fields.get("birthYear")), gender: fields.get("gender") });
+      await reload();
+      setProfileOpen(false);
+    });
+  }
+
+  return <DashboardDialog title={detail?.member.name ?? row.name} close={close}>
+    {error && <Notice>{error}</Notice>}
+    {!detail && !error && <Loading />}
+    {detail && <>
+      <Notice kind="warning">{expiryLabel(detail.member.paymentExpiryDate, data.today)}</Notice>
+      <div className="editor-grid">
+        <p><strong>Edad</strong> {detail.member.age ?? "Sin dato"}{detail.member.age && !detail.member.birthYear ? " (registro anterior)" : ""}</p>
+        <p><strong>Género</strong> {detail.member.gender ?? "Sin dato"}</p>
+      </div>
+      <div className="staff-key-actions">
+        {detail.canRevealPin && <button className="button button-secondary" type="button" disabled={Boolean(action)} onClick={() => {
+          if (pin !== undefined) setPin(undefined);
+          else void run("pin", async () => setPin((await api<{ pin: string | null }>("member-pin", { uid: row.id })).pin));
+        }}>{pin === undefined ? "Mostrar PIN" : "Ocultar PIN"}</button>}
+        <button className="button button-secondary" type="button" aria-expanded={routines} onClick={() => setRoutines(!routines)}>
+          Rutinas asignadas
+        </button>
+      </div>
+      {role === "instructor" && !detail.canRevealPin && <p className="muted">Podés consultar el PIN cuando el socio registre su ingreso de hoy.</p>}
+      {pin === null ? <p className="muted">PIN anterior. Administración puede asignar uno nuevo para habilitar la consulta.</p>
+        : pin !== undefined && <p>PIN <strong>{pin}</strong></p>}
+      {role !== "instructor" && <form className="editor" onSubmit={changePin}>
+        <label>Nuevo PIN<input name="pin" inputMode="numeric" pattern="[0-9]{4}" maxLength={4} autoComplete="off" required /></label>
+        <button className="button button-secondary" type="submit" disabled={Boolean(action)}>Cambiar PIN</button>
+      </form>}
+      {role !== "instructor" && <>
+        <div className="staff-key-actions">
+          <button className="button button-secondary" type="button" aria-expanded={profileOpen}
+            onClick={() => setProfileOpen(!profileOpen)}>Editar datos del socio</button>
+          <button className="button button-quiet" type="button" disabled={Boolean(action)} onClick={() => {
+            if (!window.confirm(`¿Dar de baja a «${detail.member.name}»? Perderá el acceso y se conservará su historial.`)) return;
+            void run("archive", async () => {
+              await api("member-delete", { uid: row.id });
+              onDeleted();
+            });
+          }}>Eliminar socio</button>
+        </div>
+        {profileOpen && <form className="editor" onSubmit={changeProfile}>
+          <MemberFields name={detail.member.name} birthYear={detail.member.birthYear} gender={detail.member.gender} />
+          <button className="button button-secondary" type="submit" disabled={Boolean(action)}>Guardar datos</button>
+        </form>}
+      </>}
+      {routines && <section className="editor">
+        {!detail.routines.length && <p className="muted">Este socio todavía no tiene rutinas.</p>}
+        <ul className="roster-list">{detail.routines.map((routine) => <li key={routine.id}>
+          <strong>{routine.routineName}</strong>
+          <div className="staff-key-actions">
+            <button className="button button-secondary" type="button" onClick={() => setEditing(routine)}>Editar</button>
+            {detail.canRevealPin && <button className="button button-quiet" type="button" disabled={Boolean(action)} onClick={() => {
+              if (!window.confirm(`¿Eliminar la rutina «${routine.routineName}»?`)) return;
+              void run("routine", async () => {
+                await api("routine-delete", { id: routine.id, userId: row.id });
+                if (editing?.id === routine.id) setEditing(undefined);
+                await reload();
+              });
+            }}>Eliminar</button>}
+          </div>
+        </li>)}</ul>
+        {editing && <RoutineEditor key={editing.id} api={api} data={data} routine={editing} refresh={reload}
+          onCancel={() => setEditing(undefined)} onSaved={() => setEditing(undefined)} />}
+      </section>}
+      {detail.history && <section className="editor">
+        <h3>Historial del socio</h3>
+        <div className="editor-grid">
+          <section><h4>Asistencias</h4><ul>{detail.history.visits.map((date) => <li key={date}>{localDate.format(new Date(date))}</li>)}</ul>
+            {!detail.history.visits.length && <p className="muted">Sin asistencias en esta página.</p>}</section>
+          <section><h4>Pagos</h4><ul>{detail.history.payments.map((entry) => <li key={entry.id}>
+            {entry.date ? localDate.format(new Date(entry.date)) : "Fecha de pago sin registrar"} · {entry.plan ?? "Plan sin registrar"}
+            {entry.amountCents !== null && ` · ${money.format(entry.amountCents / 100)}`}
+          </li>)}</ul>{!detail.history.payments.length && <p className="muted">Sin pagos en esta página.</p>}</section>
+        </div>
+        <div className="staff-key-actions">
+          <button className="button button-secondary" type="button" disabled={!page}
+            onClick={() => { setDetail(undefined); setPage(page - 1); }}>Anterior</button>
+          <button className="button button-secondary" type="button" disabled={detail.history.next === null}
+            onClick={() => { setDetail(undefined); setPage(page + 1); }}>Siguiente</button>
+        </div>
+      </section>}
+    </>}
+  </DashboardDialog>;
+}

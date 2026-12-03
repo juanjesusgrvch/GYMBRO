@@ -5,14 +5,15 @@ import sharp from "sharp";
 import { NextRequest } from "next/server";
 import { POST } from "../src/app/api/[action]/route";
 import { GET as reviewImage } from "../src/app/resenas/[gymId]/fondo/[assetId]/route";
-import type { ReviewSettings } from "../src/lib/reviews";
+import { hostedGymproOrigin, type ReviewSettings } from "../src/lib/reviews";
 import { publicReview } from "../src/server/reviews";
-import type { AdminData, DeskData, HomeData, TrainingData, VariantProgress, WorkoutLog } from "../src/lib/models";
+import { prototypeReview } from "../src/server/prototypes";
+import type { AdminData, DeskData, EnrollmentDraft, GymMetrics, HomeData, HostedPrototype, MemberDetail, MemberRosterPage, PrototypeInventoryData, ReceptionDay, RenewalMember, RoutinePreference, RoutineSuggestion, TrainingData, VariantProgress, WorkoutHistoryPage, WorkoutLog } from "../src/lib/models";
 import { addCalendarDays, gymDate, renewUntil } from "../src/lib/rules";
 import { adminAuth, db, storageBucket } from "../src/server/firebase";
 import { checkIn } from "../src/server/members";
 import { issueHomeCode } from "../src/server/home-access";
-import { gymCollection, saveGym, setupDevAccess } from "../src/server/gyms";
+import { grantExistingDevAccess, gymCollection, gymQrKey, saveGym, setupDevAccess } from "../src/server/gyms";
 
 async function request<T>(action: string, body: object = {}, token?: string, expected = 200, gymId?: string): Promise<T> {
   const headers: Record<string, string> = { "Content-Type": "application/json" };
@@ -40,7 +41,21 @@ assert.ok(process.env.FIRESTORE_EMULATOR_HOST && process.env.FIREBASE_AUTH_EMULA
 process.env.FIREBASE_PROJECT_ID = process.env.GCLOUD_PROJECT ?? "demo-gympro";
 process.env.PIN_PEPPER = "integration-tests";
 
+async function expectDirectFirestoreDenied(path: string, method: string, token?: string, fields?: object) {
+  const host = process.env.FIRESTORE_EMULATOR_HOST;
+  const project = process.env.FIREBASE_PROJECT_ID;
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const response = await fetch(`http://${host}/v1/projects/${project}/databases/(default)/documents/${path}`, {
+    method, headers, body: fields ? JSON.stringify({ fields }) : undefined,
+  });
+  assert.equal(response.status, 403, `${method} ${path}`);
+  const data = await response.json();
+  assert.equal(data.error?.status, "PERMISSION_DENIED");
+}
+
 function qrKey({ checkInUrl }: AdminData) {
+  assert.ok(checkInUrl);
   return new URL(checkInUrl).searchParams.get("qr")!;
 }
 
@@ -60,7 +75,8 @@ test("Auth, asistencia, cuotas y progreso separados por variante", async () => {
   const profile = { loginId, pin: "0426", name: "Socia de prueba", age: 28, gender: "Femenino", currentWeight: 64 };
   const { id: userId } = await request<{ id: string }>("member", profile, adminToken);
   const { id: stranger } = await request<{ id: string }>("member", { ...profile, loginId: `otra-${suffix}`, pin: "8916" }, adminToken);
-  const qr = qrKey(await request<AdminData>("admin", {}, adminToken));
+  assert.equal((await request<AdminData>("admin", {}, adminToken)).checkInUrl, undefined);
+  const qr = await gymQrKey("principal");
   await request("pin-login", { gymId: "principal", qrKey: qr, pin: "1111" }, undefined, 401);
   const scan = { gymId: "principal", qrKey: qr, pin: "0426" };
   const [{ token }] = await Promise.all([
@@ -71,12 +87,29 @@ test("Auth, asistencia, cuotas y progreso separados por variante", async () => {
   await request("check-in", {}, session, 404);
   assert.equal((await db().collection("attendanceLogs").where("userId", "==", userId).get()).size, 1);
   const initialHome = await request<HomeData>("home", {}, session);
+  const builtInPress = (await request<AdminData>("admin", {}, adminToken)).exercises.find(({ name }) => name === "Press de Banca")!;
+  const dumbbellBench = builtInPress.variants.find(({ variantName, implement }) => variantName === "Plano" && implement === "Mancuernas")!;
+  const libraryRoutine = await request<{ id: string }>("routine", {
+    userId: stranger, routineName: "Catálogo base",
+    exercises: [{ baseExerciseId: builtInPress.id, defaultVariantId: dumbbellBench.variantId, targetSets: 3 }],
+  }, adminToken);
+  assert.equal((await db().collection("routines").doc(libraryRoutine.id).get()).get("exercises")[0].defaultVariantId, dumbbellBench.variantId);
   assert.deepEqual(initialHome.user, { name: profile.name, age: profile.age, currentWeight: profile.currentWeight, paymentExpiryDate: null });
   assert.equal(initialHome.membershipStatus, "unregistered");
   await request("home", {}, undefined, 401);
   await request("home", {}, adminToken, 403);
 
   const memberRef = db().collection("users").doc(userId);
+  await expectDirectFirestoreDenied(`users/${stranger}`, "GET");
+  await expectDirectFirestoreDenied(`users/${stranger}`, "GET", session);
+  await expectDirectFirestoreDenied(`users/${userId}?updateMask.fieldPaths=role`, "PATCH", session, {
+    role: { stringValue: "admin" },
+  });
+  assert.equal((await memberRef.get()).get("role"), "client");
+  await expectDirectFirestoreDenied("routines", "GET", session);
+  await expectDirectFirestoreDenied("attendanceLogs?documentId=direct-test", "POST", session, {
+    userId: { stringValue: userId },
+  });
   for (const [offset, status] of [[4, "active"], [3, "expiring"], [1, "expiring"], [0, "expired"], [-1, "expired"]] as const) {
     const paymentExpiryDate = addCalendarDays(initialHome.today, offset);
     await memberRef.update({ paymentExpiryDate });
@@ -90,12 +123,12 @@ test("Auth, asistencia, cuotas y progreso separados por variante", async () => {
   await checkIn(userId, new Date("2026-10-16T03:00:00Z"));
   assert.equal((await db().collection("attendanceLogs").where("userId", "==", userId).get()).size, 3);
 
-  const renewal = { userId, days: 7, operationId: randomUUID() };
+  const renewal = { userId, planId: "week", amountCents: 1000, operationId: randomUUID() };
   await request("renew", renewal, session, 403);
   await Promise.all([request("renew", renewal, adminToken), request("renew", renewal, adminToken)]);
   await Promise.all([
-    request("renew", { userId, days: 1, operationId: randomUUID() }, adminToken),
-    request("renew", { userId, days: 30, operationId: randomUUID() }, adminToken),
+    request("renew", { userId, planId: "day", amountCents: 1000, operationId: randomUUID() }, adminToken),
+    request("renew", { userId, planId: "month", amountCents: 1000, operationId: randomUUID() }, adminToken),
   ]);
   const today = gymDate();
   const afterWeek = renewUntil(today, null, 7);
@@ -107,9 +140,19 @@ test("Auth, asistencia, cuotas y progreso separados por variante", async () => {
     variants: [{ variantName: "Barra" }, { variantName: "Mancuernas" }],
   };
   const { id: exerciseId } = await request<{ id: string }>("exercise", exerciseInput, adminToken);
-  const variants = (await db().collection("exerciseBank").doc(exerciseId).get()).get("variants");
-  const bar: string = variants[0].variantId;
-  const dumbbells: string = variants[1].variantId;
+  const exercise = await gymCollection("principal", "exerciseBank").doc(exerciseId).get();
+  assert.deepEqual(exercise.get("variants"), ["Barra", "Mancuernas"]);
+  assert.equal(exercise.get("createdBy"), admin.uid);
+  assert.equal(exercise.get("authorRole"), "admin");
+  await expectDirectFirestoreDenied(`exerciseBank/${exerciseId}`, "GET", session);
+  await expectDirectFirestoreDenied("globalExercises?documentId=direct-test", "POST", adminToken, {
+    name: { stringValue: "Ejercicio de prueba" },
+    createdBy: { stringValue: admin.uid },
+  });
+  assert.equal((await memberRef.get()).get("role"), "client");
+  const [bar, dumbbells] = exercise.get("variantIds") as string[];
+  await request("exercise", exerciseInput, session, 403);
+  await request("exercise-delete", { id: exerciseId }, session, 403);
   const routineInput = { routineName: "Torso", exercises: [{ baseExerciseId: exerciseId, defaultVariantId: bar, targetSets: 3 }] };
   const { id: routineId } = await request<{ id: string }>("routine", { userId, ...routineInput }, adminToken);
   const otherRoutine = await request<{ id: string }>("routine", { userId: stranger, ...routineInput }, adminToken);
@@ -118,6 +161,12 @@ test("Auth, asistencia, cuotas y progreso separados por variante", async () => {
 
   const firstSession = await request<TrainingData>("start", { routineId }, session);
   const workoutId = firstSession.workout.id;
+  await expectDirectFirestoreDenied(`workoutLogs/${workoutId}`, "GET", session);
+  await request("progress", { workoutId, exerciseId: builtInPress.id, variantId: dumbbellBench.variantId }, session, 404);
+  await request("progress", { workoutId, exerciseId, variantId: "inexistente" }, session, 404);
+  const otherLogin = await request<{ token: string }>("pin-login", { gymId: "principal", qrKey: qr, pin: "8916" });
+  const otherSession = await firebaseSignIn("signInWithCustomToken", { token: otherLogin.token });
+  await request("progress", { workoutId, exerciseId, variantId: bar }, otherSession, 404);
   const barSet = { workoutId, exerciseId, variantId: bar, index: 0, weight: 42, reps: 8 };
   await request("series", barSet, session);
   assert.equal((await request<WorkoutLog>("series", barSet, session)).series.length, 1);
@@ -133,6 +182,10 @@ test("Auth, asistencia, cuotas y progreso separados por variante", async () => {
   }
   assert.deepEqual(await progress(bar), { last: { weight: 40, reps: 12 }, record: { weight: 42, reps: 8 } });
   assert.deepEqual(await progress(dumbbells), { last: { weight: 16, reps: 10 }, record: { weight: 16, reps: 10 } });
+  await request("exercise-delete", { id: exerciseId }, adminToken, 403);
+  await exercise.ref.delete();
+  assert.equal((await request<TrainingData>("start", { routineId }, session)).exercises[0].name, "Press");
+  await request("series", { ...barSet, workoutId: next.workout.id }, session);
 });
 
 test("QR, inscripciones y permisos aislados por gimnasio", async () => {
@@ -157,6 +210,7 @@ test("QR, inscripciones y permisos aislados por gimnasio", async () => {
   await request("staff-save", { role: "admin", email: owner, password: ownerKey }, devToken, 200, gymId);
   await request("staff-save", { role: "admin", email: `extra-${suffix}@gympro.test`, password: "Gp9!" + randomUUID() }, devToken, 409, gymId);
   const { id: instructorId } = await request<{ id: string }>("staff-save", { role: "instructor", email: instructor, password: instructorKey }, devToken, 200, gymId);
+  await expectDirectFirestoreDenied(`gyms/${gymId}/staffAccounts/${instructorId}`, "GET", devToken);
   const newKey = "Gp9!" + randomUUID();
   await request("staff-save", { role: "instructor", email: `otra-${suffix}@gympro.test`, password: ownerKey }, devToken, 409, otherGym);
   await request("staff-key", { uid: instructorId, password: ownerKey }, devToken, 409, gymId);
@@ -168,6 +222,33 @@ test("QR, inscripciones y permisos aislados por gimnasio", async () => {
   await firebaseSignIn("signInWithPassword", { email: instructor, password: instructorKey }, 400);
   const ownerToken = await firebaseSignIn("signInWithPassword", { email: owner, password: ownerKey });
   const instructorToken = await firebaseSignIn("signInWithPassword", { email: instructor, password: newKey });
+  const globalInput = { name: "Remo global", muscleGroup: "Espalda", variants: ["Barra"], createdBy: "otro-uid" };
+  const globalExercise = await request<{ id: string }>("exercise", globalInput, devToken, 200, gymId);
+  const globalRef = db().collection("globalExercises").doc(globalExercise.id);
+  const author = (await adminAuth().verifyIdToken(devToken)).uid;
+  assert.equal((await globalRef.get()).get("createdBy"), author);
+  assert.equal((await db().collection("users").doc(instructorId).get()).get("role"), "instructor");
+  const [variantId] = (await globalRef.get()).get("variantIds") as string[];
+  const edit = { ...globalInput, id: globalExercise.id, variants: [{ variantId, variantName: "Polea" }] };
+  await request("exercise", { ...edit, name: "Remo local" }, instructorToken);
+  await request("exercise", { ...edit, name: "Remo local del gimnasio A" }, ownerToken);
+  await request("exercise-delete", { id: globalExercise.id }, ownerToken, 403);
+  const a = await request<AdminData>("admin", {}, ownerToken);
+  const b = await request<AdminData>("admin", {}, devToken, 200, otherGym);
+  assert.equal(a.exercises.find(({ id }) => id === globalExercise.id)?.name, "Remo local del gimnasio A");
+  assert.equal(a.exercises.find(({ id }) => id === globalExercise.id)?.variants[0].variantId, variantId);
+  assert.equal(b.exercises.find(({ id }) => id === globalExercise.id)?.name, "Remo global");
+  await request("exercise-global-catalog", {}, instructorToken, 403);
+  await request("exercise", { ...edit, scope: "global" }, ownerToken, 403);
+  await request("exercise", { ...edit, scope: "global", name: "Remo general actualizado" }, devToken, 200, gymId);
+  assert.equal((await globalRef.get()).get("name"), "Remo general actualizado");
+  assert.equal((await request<AdminData>("admin", {}, ownerToken)).exercises.find(({ id }) => id === globalExercise.id)?.name,
+    "Remo local del gimnasio A");
+  const local = await request<{ id: string }>("exercise", globalInput, instructorToken);
+  assert.equal((await gymCollection(gymId, "exerciseBank").doc(local.id).get()).get("createdBy"), instructorId);
+  assert.equal((await request<AdminData>("admin", {}, devToken, 200, otherGym)).exercises.some(({ id }) => id === local.id), false);
+  await request("exercise-delete", local, instructorToken, 403);
+  await request("exercise-delete", local, devToken, 200, gymId);
   await request("staff-key", { uid: instructorId, password }, ownerToken, 403, gymId);
   await request("staff-key", { uid: instructorId, password }, instructorToken, 403, gymId);
   await assert.rejects(setupDevAccess(owner, password), /otra cuenta/);
@@ -177,8 +258,8 @@ test("QR, inscripciones y permisos aislados por gimnasio", async () => {
   assert.equal((await request<AdminData>("admin", {}, ownerToken)).gym.name, "Gimnasio A");
   const realGyms = await request<AdminData["gym"][]>("gyms", {}, devToken);
   assert.ok(realGyms.some(({ id }) => id === gymId));
-  await request("prototype-save", { name: "Prueba", url: "https://example.com/demo" }, devToken, 200, gymId);
   await request("prototypes", {}, ownerToken, 403);
+  await request("prototype-save", {}, ownerToken, 403, gymId);
   await request("desk", {}, ownerToken, 403, otherGym);
   await request("admin", {}, instructorToken, 403, otherGym);
 
@@ -186,12 +267,16 @@ test("QR, inscripciones y permisos aislados por gimnasio", async () => {
   const unpublished = await request<ReviewSettings>("review-settings", {}, ownerToken);
   assert.equal(unpublished.name, "Gimnasio A");
   assert.equal(new URL(unpublished.pageUrl).pathname, `/resenas/${gymId}`);
+  assert.equal(new URL(unpublished.pageUrl).origin, "https://gymbro--gympro-ce7eb.us-east4.hosted.app");
   assert.equal(await publicReview(gymId), null);
   await request("review-settings", {}, instructorToken, 403);
   await request("review-save", review, instructorToken, 403);
   await request("review-save", review, ownerToken, 403, otherGym);
-  await request("review-save", { ...review, mapsUrl: "https://example.com/maps" }, ownerToken, 400);
-  const published = await request<ReviewSettings>("review-save", review, ownerToken);
+  await request("review-save", review, ownerToken, 403);
+  await request("review-maps-save", review, ownerToken, 403);
+  await request("prototype-delete", { id: randomUUID() }, ownerToken, 403);
+  await request("review-save", { ...review, mapsUrl: "https://example.com/maps" }, devToken, 400, gymId);
+  const published = await request<ReviewSettings>("review-save", review, devToken, 200, gymId);
   assert.equal(published.pageUrl, unpublished.pageUrl);
   assert.deepEqual(await publicReview(gymId), { ...review, backgroundUrl: null });
   assert.equal(await publicReview(otherGym), null);
@@ -202,7 +287,7 @@ test("QR, inscripciones y permisos aislados por gimnasio", async () => {
     const background = await sharp({
       create: { width: 72, height: 128, channels: 3, background: "#243a1e" },
     }).webp().toBuffer();
-    const uploaded = await request<ReviewSettings>("review-save", { ...review, background: background.toString("base64") }, ownerToken);
+    const uploaded = await request<ReviewSettings>("review-save", { ...review, background: background.toString("base64") }, devToken, 200, gymId);
     const assetId = uploaded.backgroundUrl!.split("/").at(-1)!;
     const assetPath = `review-backgrounds/${gymId}/${assetId}.webp`;
     const url = new Request("http://localhost:3000" + uploaded.backgroundUrl);
@@ -216,37 +301,62 @@ test("QR, inscripciones y permisos aislados por gimnasio", async () => {
     const direct = await fetch(`http://${process.env.FIREBASE_STORAGE_EMULATOR_HOST}/v0/b/${bucket.name}/o/${encodeURIComponent(assetPath)}?alt=media`);
     assert.ok(direct.status === 401 || direct.status === 403, `Acceso directo a Storage: ${direct.status}`);
 
-    const presaved = await request<ReviewSettings>("review-save", { ...review, mapsUrl: "https://maps.app.goo.gl/abc" }, ownerToken);
+    const presaved = await request<ReviewSettings>("review-maps-save", { mapsUrl: "https://maps.app.goo.gl/abc" }, devToken, 200, gymId);
     assert.equal(presaved.backgroundUrl, uploaded.backgroundUrl);
-    const removed = await request<ReviewSettings>("review-save", { ...review, background: null }, ownerToken);
+    assert.equal(presaved.name, review.name);
+    const removed = await request<ReviewSettings>("review-save", { ...review, background: null }, devToken, 200, gymId);
     assert.equal(removed.backgroundUrl, null);
     assert.equal(removed.pageUrl, unpublished.pageUrl);
     assert.equal((await reviewImage(url, { params: Promise.resolve({ gymId, assetId }) })).status, 404);
     assert.equal((await bucket.file(assetPath).exists())[0], false);
   }
 
-  const qr = qrKey(await request<AdminData>("admin", {}, instructorToken));
+  assert.equal((await request<AdminData>("admin", {}, instructorToken)).checkInUrl, undefined);
+  const devPanel = await request<AdminData>("admin", {}, devToken, 200, gymId);
+  const qr = qrKey(devPanel);
+  const entryUrl = new URL(devPanel.checkInUrl!);
+  assert.equal(entryUrl.origin, new URL(process.env.GYMPRO_PUBLIC_ORIGIN || hostedGymproOrigin).origin);
+  assert.equal(entryUrl.pathname, "/asistencia");
+  assert.equal(entryUrl.searchParams.get("gym"), gymId);
   const otherQr = qrKey(await request<AdminData>("admin", {}, devToken, 200, otherGym));
   assert.notEqual(qr, otherQr);
+  await request("gym-qr-rotate", { previous: qr }, ownerToken, 403);
+  await request("gym-qr-rotate", { previous: qr }, instructorToken, 403);
+  const links = { whatsapp: "https://wa.me/5491112345678", facebook: "", instagram: "https://www.instagram.com/gymdemo/",
+    tiktok: "", maps: "https://maps.app.goo.gl/demo" };
+  await request("gym-links-save", links, instructorToken, 403);
+  await request("gym-links-save", links, ownerToken, 403, otherGym);
+  await request("gym-links-save", { ...links, instagram: "https://instagram.com.example.invalid/gymdemo/" }, ownerToken, 400);
+  const visibleLinks = { whatsapp: links.whatsapp, instagram: links.instagram, maps: links.maps };
+  assert.deepEqual(await request("gym-links-save", links, ownerToken), visibleLinks);
+  assert.deepEqual(await request("gym-links", {}, devToken, 200, gymId), visibleLinks);
+  assert.deepEqual(await request("gym-links", {}, devToken, 200, otherGym), { maps: review.mapsUrl });
+  assert.notEqual((await publicReview(gymId))?.mapsUrl, links.maps);
+  await expectDirectFirestoreDenied(`gyms/${gymId}/gymLinks/public`, "GET", ownerToken);
   const ticketId = randomUUID().replaceAll("-", "");
   const secondTicketId = randomUUID().replaceAll("-", "");
-  await request("enroll-request", { gymId, ticketId }, undefined, 400);
-  await request("enroll-request", { gymId, qrKey: otherQr, ticketId }, undefined, 403);
-  await request("enroll-request", { gymId, qrKey: qr, ticketId });
-  await request("enroll-request", { gymId, qrKey: qr, ticketId });
-  await request("enroll-request", { gymId: otherGym, qrKey: otherQr, ticketId: secondTicketId });
+  await request("enroll-request", { gymId, qrKey: qr, ticketId }, undefined, 410);
+  await request("enroll-open", { ticketId }, undefined, 401);
+  await request("enroll-open", { ticketId }, instructorToken);
+  await request("enroll-open", { ticketId }, instructorToken);
+  await request("enroll-open", { ticketId: secondTicketId }, devToken, 200, otherGym);
   await request("desk", {}, undefined, 401);
   const pending = await request<DeskData>("desk", {}, instructorToken);
-  assert.deepEqual(pending.tickets.map(({ id }) => id), [ticketId]);
+  assert.deepEqual(pending.tickets, []);
   await request("enroll-pin", { ticketId: secondTicketId }, instructorToken, 404);
   const { pin } = await request<{ pin: string }>("enroll-pin", { ticketId }, instructorToken);
   const reserved = await request<{ pin: string }>("enroll-pin", { ticketId: secondTicketId }, devToken, 200, otherGym);
   assert.match(pin, /^\d{4}$/);
   assert.notEqual(reserved.pin, pin);
 
-  const details = { ticketId, name: "Persona de prueba", age: 31, service: "Musculación", pin,
-    payment: { source: "new", days: 30, amountCents: 350_000 } };
-  await request("enroll-close", { ...details, pin: reserved.pin }, instructorToken, 409);
+  const draft: EnrollmentDraft = { name: "Persona de prueba", birthYear: String(Number(gymDate().slice(0, 4)) - 31), gender: "M",
+    pin, source: "new", planId: "month", amount: "3500", paidOn: "" };
+  const details = { ticketId, draft };
+  const rejected = { ...draft, pin: reserved.pin };
+  await request("enroll-close", { ticketId, draft: rejected }, instructorToken, 409);
+  assert.deepEqual((await request<DeskData>("desk", {}, instructorToken)).tickets.map(({ id }) => id), [ticketId]);
+  assert.deepEqual(await request<EnrollmentDraft>("enroll-draft", { ticketId }, instructorToken), rejected);
+  assert.equal((await gymCollection(gymId, "enrollTickets").doc(ticketId).get()).get("draft.pin"), undefined);
   const { id: userId } = await request<{ id: string }>("enroll-close", details, instructorToken);
   assert.equal((await request<{ id: string }>("enroll-close", details, instructorToken)).id, userId);
   await request("enroll-close", { ...details, ticketId: secondTicketId }, devToken, 409, otherGym);
@@ -261,8 +371,12 @@ test("QR, inscripciones y permisos aislados por gimnasio", async () => {
   const homeLogin = await request<{ token: string }>("home-login", { code, pin });
   const homeSession = await firebaseSignIn("signInWithCustomToken", { token: homeLogin.token });
   const beforeScan = await request<HomeData>("home", {}, homeSession);
-  assert.equal(beforeScan.user.name, details.name);
+  assert.equal(beforeScan.user.name, draft.name);
+  assert.deepEqual(beforeScan.gym, { id: gymId, name: "Gimnasio A" });
+  assert.deepEqual(beforeScan.links, visibleLinks);
   assert.equal(beforeScan.attendanceToday, false);
+  await request("qr-entry-status", { gymId, qrKey: qr }, undefined, 401);
+  assert.deepEqual(await request("qr-entry-status", { gymId, qrKey: qr }, homeSession), { attendanceToday: false });
   await request("check-in", {}, homeSession, 404);
   assert.equal((await gymCollection(gymId, "attendanceLogs").get()).size, 0);
   assert.equal((await request<DeskData>("desk", {}, instructorToken)).signInCount, 0);
@@ -272,6 +386,20 @@ test("QR, inscripciones y permisos aislados por gimnasio", async () => {
   const second = await request<{ token: string }>("pin-login", body);
   const session = await firebaseSignIn("signInWithCustomToken", { token });
   const secondSession = await firebaseSignIn("signInWithCustomToken", { token: second.token });
+  const entry = await request<{ attendanceToday: boolean }>("qr-entry-status", { gymId, qrKey: qr }, session);
+  assert.equal(entry.attendanceToday, true);
+  assert.deepEqual(await request("qr-entry-status", { gymId: otherGym, qrKey: otherQr }, session), { attendanceToday: false });
+  assert.deepEqual(await request("qr-entry-status", { gymId, qrKey: qr }, homeSession), { attendanceToday: false });
+  assert.deepEqual(await request("member-attendance", {}, homeSession), entry);
+
+  const rotated = new URL((await request<{ url: string }>("gym-qr-rotate", { previous: qr }, devToken, 200, gymId)).url);
+  assert.equal(rotated.origin, entryUrl.origin);
+  assert.notEqual(rotated.searchParams.get("qr"), qr);
+  await request("gym-qr-rotate", { previous: qr }, devToken, 409, gymId);
+  await request("qr-entry-status", { gymId, qrKey: qr }, session, 403);
+  await request("pin-login", body, undefined, 403);
+  assert.deepEqual(await request("qr-entry-status", { gymId, qrKey: rotated.searchParams.get("qr") }, session), entry);
+  assert.equal(qrKey(await request<AdminData>("admin", {}, devToken, 200, otherGym)), otherQr);
   await request("desk", {}, session, 403);
   await Promise.all([request("home", {}, session), request("home", {}, secondSession)]);
   await request("check-in", {}, session, 404);
@@ -281,9 +409,9 @@ test("QR, inscripciones y permisos aislados por gimnasio", async () => {
   assert.equal((await gymCollection(gymId, "attendanceLogs").get()).size, 1);
   const activity = await request<DeskData>("desk", {}, instructorToken);
   assert.equal(activity.signInCount, 1);
-  assert.deepEqual(activity.recentSignIns, [{ name: details.name, sequence: 1 }]);
+  assert.deepEqual(activity.recentSignIns, [{ name: draft.name, sequence: 1 }]);
   const home = await request<HomeData>("home", {}, session);
-  assert.equal(home.user.name, details.name);
+  assert.equal(home.user.name, draft.name);
   assert.equal(home.attendanceToday, true);
   assert.equal(home.membershipStatus, "active");
   assert.equal(home.user.paymentExpiryDate, renewUntil(home.today, null, 30));
@@ -292,41 +420,234 @@ test("QR, inscripciones y permisos aislados por gimnasio", async () => {
 
   const admin = await request<AdminData>("admin", {}, ownerToken);
   assert.deepEqual(admin.visits, { day: 1, month: 1 });
-  assert.equal(admin.users[0].service, details.service);
-  assert.equal(new URL(admin.checkInUrl).searchParams.get("gym"), gymId);
+  assert.deepEqual(admin.users[0], { id: userId, name: draft.name });
+  assert.equal(admin.checkInUrl, undefined);
   assert.deepEqual((await request<AdminData>("admin", {}, devToken, 200, otherGym)).users, []);
-  await request("renew", { userId, operationId: randomUUID(), days: 30 }, instructorToken, 403);
+  await request("renew", { userId, operationId: randomUUID(), planId: "month", amountCents: 1500 }, instructorToken);
 
   const exercise = await request<{ id: string }>("exercise", {
     name: "Remo", muscleGroup: "Espalda", techniqueRecommendation: "Controlá el regreso.", variants: [{ variantName: "Polea" }],
   }, ownerToken);
   const catalog = await request<AdminData>("admin", {}, instructorToken);
   const { id: routineId } = await request<{ id: string }>("routine", { userId, routineName: "Día 1", exercises: [{
-    baseExerciseId: exercise.id, defaultVariantId: catalog.exercises[0].variants[0].variantId, targetSets: 3,
+    baseExerciseId: exercise.id, defaultVariantId: catalog.exercises.find(({ id }) => id === exercise.id)!.variants[0].variantId, targetSets: 3,
   }] }, instructorToken);
   assert.deepEqual((await request<HomeData>("home", {}, session)).routines.map(({ id }) => id), [routineId]);
   const training = await request<TrainingData>("start", { routineId }, homeSession);
   assert.equal(training.routine.userId, userId);
   const updated = await request<WorkoutLog>("series", {
-    workoutId: training.workout.id, exerciseId: exercise.id, variantId: catalog.exercises[0].variants[0].variantId,
+    workoutId: training.workout.id, exerciseId: exercise.id, variantId: catalog.exercises.find(({ id }) => id === exercise.id)!.variants[0].variantId,
     index: 0, weight: 30, reps: 10,
   }, homeSession);
   assert.equal(updated.series.length, 1);
   assert.equal((await gymCollection(gymId, "attendanceLogs").get()).size, 1);
 
+  const ownRoutine = { routineName: "Propia", userId: "otro-socio", exercises: training.routine.exercises };
+  await request("member-routine", { ...ownRoutine, id: routineId }, session, 403);
+  const own = await request<{ id: string }>("member-routine", ownRoutine, session);
+  await request("member-routine", { ...ownRoutine, id: own.id, routineName: "Propia editada" }, session);
+  assert.equal((await gymCollection(gymId, "routines").doc(own.id).get()).get("userId"), userId);
+  await request("routine-delete", { id: own.id, userId }, session, 403);
+  await request("routine-delete", { id: own.id, userId }, instructorToken);
+  await request("routine-delete", { id: routineId, userId }, instructorToken);
+  assert.ok((await gymCollection(gymId, "workoutLogs").doc(training.workout.id).get()).exists);
+
+  await request("routine-suggestions", {}, undefined, 401);
+  const templates = await request<RoutineSuggestion[]>("routine-suggestions", {}, session);
+  assert.deepEqual(["Básico", "Intermedio", "Avanzado"].map((level) => templates.filter((item) => item.level === level).length), [5, 5, 5]);
+  assert.equal(templates.reduce((total, item) => total + item.exercises.length, 0), 81);
+  const template = templates.find(({ exercises }) => new Set(exercises.map(({ baseExerciseId }) => baseExerciseId)).size < exercises.length)!;
+  const firstLine = template.exercises.find(({ baseExerciseId }, index) =>
+    template.exercises.slice(index + 1).some((row) => row.baseExerciseId === baseExerciseId))!;
+  const secondLine = template.exercises.find((row) => row !== firstLine && row.baseExerciseId === firstLine.baseExerciseId)!;
+  const copied = { routineName: template.title, icon: template.icon, exercises: template.exercises, userId };
+  const staffCopy = await request<{ id: string }>("routine", copied, instructorToken);
+  const memberCopy = await request<{ id: string }>("member-routine", copied, session);
+  assert.notEqual(staffCopy.id, memberCopy.id);
+  const newCombination = { variantName: "Variante local de prueba", implement: "Implemento del gimnasio" };
+  const personalized = { ...copied, id: memberCopy.id, routineName: "Copia personalizada", exercises: [
+    firstLine, { ...secondLine, combination: newCombination, restSeconds: 77 },
+  ] };
+  await request("member-routine", personalized, session);
+  const personalizedTraining = await request<TrainingData>("start", { routineId: memberCopy.id }, session);
+  const [standard, localLine] = personalizedTraining.routine.exercises;
+  assert.ok(standard.slotId && localLine.slotId && standard.slotId !== localLine.slotId);
+  assert.equal(localLine.restSeconds, 77);
+  const localExercise = (await request<AdminData>("admin", {}, instructorToken)).exercises.find(({ id }) => id === localLine.baseExerciseId);
+  assert.deepEqual(localExercise?.variants.find(({ variantId }) => variantId === localLine.defaultVariantId),
+    { ...newCombination, variantId: localLine.defaultVariantId });
+  const otherExercise = (await request<AdminData>("admin", {}, devToken, 200, otherGym)).exercises.find(({ id }) => id === localLine.baseExerciseId);
+  assert.ok(otherExercise && !otherExercise.variants.some(({ variantId }) => variantId === localLine.defaultVariantId));
+  assert.deepEqual(await request<RoutineSuggestion[]>("routine-suggestions", {}, session), templates);
+  assert.equal((await gymCollection(gymId, "routines").doc(staffCopy.id).get()).get("routineName"), template.title);
+
+  for (const [index, line] of [standard, localLine].entries()) {
+    const log = await request<WorkoutLog>("series", {
+      workoutId: personalizedTraining.workout.id, exerciseId: line.baseExerciseId, variantId: line.defaultVariantId,
+      slotId: line.slotId, index, weight: 20 + index, reps: 8,
+    }, session);
+    assert.equal(log.series[index].slotId, line.slotId);
+  }
+  const preferences = await request<RoutinePreference[]>("routine-preferences", {}, session);
+  assert.deepEqual(preferences[0], { exerciseId: localLine.baseExerciseId, variantId: localLine.defaultVariantId });
+  assert.deepEqual(await request("routine-member-preferences", { uid: userId }, instructorToken), preferences);
+  await request("routine-member-preferences", { uid: userId }, session, 403);
+  await request("finish", { workoutId: personalizedTraining.workout.id }, session);
+  const continued = await request<TrainingData>("start", { routineId: memberCopy.id }, session);
+  const progress = await request<VariantProgress>("progress", {
+    history: true, exerciseId: localLine.baseExerciseId, variantId: localLine.defaultVariantId, workoutId: continued.workout.id,
+  }, session);
+  assert.deepEqual(progress.history?.map(({ sets }) => sets), [[{ weight: 21, reps: 8 }]]);
+  const resume = { routineId: memberCopy.id };
+  const workoutId = continued.workout.id;
+  assert.equal((await request<TrainingData>("workout-active", resume, session)).workout.id, workoutId);
+  await request("staff-workout-record", { uid: userId, workoutId }, instructorToken, 404);
+  assert.equal((await request<WorkoutHistoryPage>("workout-history", {}, session)).rows.some(({ id }) => id === workoutId), false);
+
+  const fullRows = Array.from({ length: standard.targetSets }, () => ({
+    exerciseId: standard.baseExerciseId, variantId: standard.defaultVariantId, slotId: standard.slotId, weight: 20, reps: 8,
+  }));
+  const localRow = { exerciseId: localLine.baseExerciseId, variantId: localLine.defaultVariantId, slotId: localLine.slotId, weight: 21, reps: 8 };
+  const recordInput = { workoutId, rows: [...fullRows, localRow], revision: 0, saveKey: randomUUID() };
+  const savedRecord = await request<WorkoutLog>("workout-save", recordInput, session);
+  assert.equal(savedRecord.finished, true);
+  assert.equal(savedRecord.revision, 1);
+  assert.deepEqual(await request("workout-save", recordInput, session), savedRecord);
+  assert.equal(await request("workout-active", resume, session), null);
+  const localHistory = { exerciseId: localLine.baseExerciseId, variantId: localLine.defaultVariantId };
+  assert.equal((await request<WorkoutHistoryPage>("workout-history", localHistory, session)).total, 0);
+  const standardHistory = { exerciseId: standard.baseExerciseId, variantId: standard.defaultVariantId };
+  assert.equal((await request<WorkoutHistoryPage>("workout-history", standardHistory, session)).rows[0].sets.length, standard.targetSets);
+  assert.ok((await request<string[]>("workout-exercise-ids", {}, session)).includes(standard.baseExerciseId));
+
+  const staffEdit = { uid: userId, workoutId, revision: 1, saveKey: randomUUID(),
+    rows: Array.from({ length: localLine.targetSets }, () => ({ ...localRow, weight: 44 })) };
+  await request("staff-workout-save", staffEdit, session, 403);
+  await request("staff-workout-save", staffEdit, devToken, 403, otherGym);
+  const edited = await request<WorkoutLog>("staff-workout-save", staffEdit, instructorToken);
+  assert.equal(edited.revision, 2);
+  assert.equal(edited.date, savedRecord.date);
+  await request("workout-save", { ...recordInput, saveKey: randomUUID() }, session, 409);
+  const corrected = await request<WorkoutHistoryPage>("staff-workout-history", { ...localHistory, uid: userId }, instructorToken);
+  assert.equal(corrected.rows[0].id, workoutId);
+  assert.equal(corrected.rows[0].sets.length, localLine.targetSets);
+  assert.equal(corrected.best?.weight, 44);
+  assert.equal((await request<WorkoutHistoryPage>("workout-history", standardHistory, session)).total, 0);
+  assert.equal((await request<TrainingData>("workout-record", { workoutId }, session)).workout.series[0].weight, 44);
+
+  await request("routine-delete", { id: staffCopy.id, userId }, instructorToken);
+  await request("routine-delete", { id: memberCopy.id, userId }, instructorToken);
+
+  const year = Number(gymDate().slice(0, 4));
+  const { id: pendingMember } = await request<{ id: string }>("member", {
+    loginId: `pendiente-${suffix}`, name: "Socia pendiente", birthYear: year - 25, gender: "F", currentWeight: null, pin: reserved.pin,
+  }, instructorToken, 409);
+  assert.equal(pendingMember, undefined);
+  const pendingPin = ["9843", "9844", "9845"].find((candidate) => candidate !== pin && candidate !== reserved.pin)!;
+  const { id: added } = await request<{ id: string }>("member", {
+    loginId: `pendiente-${suffix}`, name: "Socia pendiente", birthYear: year - 25, gender: "F", currentWeight: null, pin: pendingPin,
+  }, instructorToken);
+  const moderatorRows = await request<MemberRosterPage>("members", {}, instructorToken);
+  assert.deepEqual(new Set(moderatorRows.rows.map(({ id }) => id)), new Set([userId, added]));
+  assert.ok((await request<MemberRosterPage>("members", {}, ownerToken)).rows.some(({ id }) => id === added));
+  const moderatorDetail = await request<MemberDetail>("member-detail", { uid: added }, instructorToken);
+  assert.equal(moderatorDetail.canRevealPin, false);
+  assert.equal(moderatorDetail.history, undefined);
+  await request("member-pin", { uid: added }, instructorToken, 403);
+  assert.equal((await request<{ pin: string }>("member-pin", { uid: userId }, instructorToken)).pin, pin);
+  await request("member-pin-save", { uid: userId, pin }, instructorToken, 403);
+  assert.equal((await request<MemberDetail>("member-detail", { uid: added }, ownerToken)).member.age, 25);
+  await request("metrics", {}, instructorToken, 403);
+  assert.equal((await request<GymMetrics>("metrics", {}, ownerToken)).ages.find(({ from }) => from === 20)?.f, 1);
+  const day = home.today;
+  const month = day.slice(0, 7);
+  await request("plan-save", { id: "family", name: "Familiar", days: 35, priceCents: 1500 }, instructorToken, 403);
+  await request("plan-save", { id: "family", name: "Familiar", days: 35, priceCents: 1500 }, ownerToken);
+  const collection = { userId: added, planId: "family", amountCents: 1500, operationId: randomUUID() };
+  await request("renew", collection, instructorToken);
+  await request("renew", collection, instructorToken);
+  await request("plan-save", { id: "family", name: "Familiar nuevo", days: 36, priceCents: 1600 }, ownerToken);
+  const daily = await request<ReceptionDay>("desk-day", { date: day }, instructorToken);
+  assert.equal(daily.visits.length, 1);
+  assert.deepEqual(daily.payments.filter(({ userId }) => userId === added).map(({ amountCents, plan }) => ({ amountCents, plan })),
+    [{ amountCents: 1500, plan: "Familiar" }]);
+  assert.equal((await request<Record<string, number>>("desk-month", { month }, instructorToken))[day], 1);
+  assert.equal((await request<MemberDetail>("member-detail", { uid: added }, ownerToken)).history?.payments[0].plan, "Familiar");
+  const renewal = await request<RenewalMember>("renewal-member", { pin: pendingPin }, instructorToken);
+  assert.equal(renewal.id, added);
+  assert.equal(renewal.lastPayment?.amountCents, 1500);
+  assert.equal(renewal.paymentExpiryDate, addCalendarDays(day, 35));
+  await request("renewal-member", { pin: pendingPin }, devToken, 404, otherGym);
+
   const legacy = { id: randomUUID() };
   await gymCollection(otherGym, "users").doc(legacy.id).create({
     id: legacy.id, loginId: "anterior", name: "Socia anterior", gender: "Femenino", currentWeight: 52, age: 28, paymentExpiryDate: null,
   });
-  const paid = { ...details, ticketId: secondTicketId, pin: reserved.pin, existingMemberId: legacy.id,
-    payment: { source: "existing", expiryDate: addCalendarDays(gymDate(), 12) } };
-  await request("enroll-close", { ...paid, payment: { source: "existing", expiryDate: "2026-02-30" } }, devToken, 400, otherGym);
-  assert.equal((await request<{ id: string }>("enroll-close", paid, devToken, 200, otherGym)).id, legacy.id);
+  const paidOn = addCalendarDays(day, -10);
+  const paid = { ticketId: secondTicketId, draft: { ...draft, source: "prepaid", pin: reserved.pin, planId: "week", paidOn } };
+  await request("enroll-close", { ...paid, draft: { ...paid.draft, paidOn: "2026-02-30" } }, devToken, 400, otherGym);
+  const backdated = await request<{ id: string }>("enroll-close", paid, devToken, 200, otherGym);
+  assert.notEqual(backdated.id, legacy.id);
   const members = (await request<AdminData>("admin", {}, devToken, 200, otherGym)).users;
-  assert.equal(members.length, 1);
-  assert.equal(members[0].paymentExpiryDate, paid.payment.expiryDate);
-  assert.equal(members[0].currentWeight, 52);
-  assert.equal((await gymCollection(otherGym, "renewalOperations").doc(`${legacy.id}_${secondTicketId}`).get()).get("amountCents"), undefined);
+  assert.equal(members.length, 2);
+  const legacyProfile = await gymCollection(otherGym, "users").doc(legacy.id).get();
+  assert.equal(legacyProfile.get("paymentExpiryDate"), null);
+  assert.equal(legacyProfile.get("currentWeight"), 52);
+  assert.equal((await request<RenewalMember>("renewal-member", { pin: reserved.pin }, devToken, 200, otherGym)).paymentExpiryDate, addCalendarDays(paidOn, 7));
+  const history = await request<ReceptionDay>("desk-day", { date: paidOn }, devToken, 200, otherGym);
+  assert.equal(history.receivedTotalCents, 350_000);
+  assert.deepEqual(history.payments, []);
+  const renewed = await request<{ paymentExpiryDate: string }>("renew", {
+    userId: backdated.id, planId: "week", amountCents: 1500, operationId: randomUUID(),
+  }, devToken, 200, otherGym);
+  assert.equal(renewed.paymentExpiryDate, addCalendarDays(day, 7));
+
+  const searchByPin = await request<MemberRosterPage>("members", { pin: pendingPin }, instructorToken);
+  assert.deepEqual(searchByPin.rows.map(({ id }) => id), [added]);
+  assert.equal((await request<MemberRosterPage>("members", { pin: pendingPin }, devToken, 200, otherGym)).total, 0);
+
+  const batch = db().batch();
+  const sample = Array.from({ length: 11 }, (_, index) => ({
+    id: `historico-${index}`, name: `Socio Histórico ${String(index).padStart(2, "0")}`,
+    loginId: `historico-${index}`, gender: index === 0 ? "X" : "F",
+    paymentExpiryDate: addCalendarDays(day, index),
+  }));
+  for (const profile of sample) batch.create(gymCollection(gymId, "users").doc(profile.id), profile);
+  const ledger = gymCollection(gymId, "renewalOperations");
+  batch.create(ledger.doc("catalog-last-old"), {
+    userId: sample[0].id, date: new Date("2026-01-20T00:00:00Z"), recordedAt: new Date("2026-01-20T00:00:00Z"), plan: { id: "month" },
+  });
+  batch.create(ledger.doc("catalog-last-new"), {
+    userId: sample[0].id, date: new Date("2026-01-10T00:00:00Z"), recordedAt: new Date("2026-01-21T00:00:00Z"), plan: { id: "quarter" },
+  });
+  await batch.commit();
+  const first = await request<MemberRosterPage>("members", { name: "historico", page: 1 }, instructorToken);
+  const next = await request<MemberRosterPage>("members", { name: "historico", page: 2 }, instructorToken);
+  assert.equal(first.total, 11);
+  assert.equal(first.rows.length, 10);
+  assert.deepEqual(next.rows.map(({ id }) => id), [sample[10].id]);
+  const expiring = await request<MemberRosterPage>("members", { name: "historico", status: "expiring" }, instructorToken);
+  assert.deepEqual(expiring.rows.map(({ id }) => id), [sample[1].id, sample[2].id]);
+  assert.equal((await request<MemberRosterPage>("members", { name: "historico", status: "active" }, ownerToken)).total, 10);
+  assert.deepEqual((await request<MemberRosterPage>("members", { name: "historico", status: "expired", gender: "X" }, ownerToken))
+    .rows.map(({ id }) => id), [sample[0].id]);
+  assert.equal((await request<MemberRosterPage>("members", { name: "historico", planId: "month" }, ownerToken)).total, 0);
+  assert.deepEqual((await request<MemberRosterPage>("members", { name: "historico", planId: "quarter" }, ownerToken))
+    .rows.map(({ id }) => id), [sample[0].id]);
+  assert.deepEqual((await request<MemberRosterPage>("members", { planId: "family" }, ownerToken))
+    .rows.map(({ id }) => id), [added]);
+
+  await request("member-delete", { uid: userId }, instructorToken, 403);
+  await request("member-delete", { uid: userId }, devToken, 404, otherGym);
+  await request("member-delete", { uid: userId }, ownerToken);
+  assert.equal((await request<MemberRosterPage>("members", { pin }, ownerToken)).total, 0);
+  await request("member-detail", { uid: userId }, ownerToken, 403);
+  await request("home", {}, session, 403);
+  await request("start", { routineId }, session, 403);
+  await request("home-login", { code: replacement.code, pin }, undefined, 401);
+  await request("pin-login", { gymId, qrKey: rotated.searchParams.get("qr"), pin }, undefined, 401);
+  assert.equal((await gymCollection(gymId, "attendanceLogs").where("userId", "==", userId).get()).size, 1);
+  assert.ok((await payment.ref.get()).exists);
 });
 
 test("Desarrollo se habilita con alta y rotación explícitas", async () => {
@@ -342,4 +663,100 @@ test("Desarrollo se habilita con alta y rotación explícitas", async () => {
   await firebaseSignIn("signInWithPassword", { email, password: initialKey }, 400);
   const token = await firebaseSignIn("signInWithPassword", { email, password: replacement });
   await request("gyms", {}, token);
+});
+
+test("Una cuenta existente habilitada por UID crea el primer administrador de su gimnasio", async () => {
+  const suffix = randomUUID().slice(0, 8);
+  const email = `propietario-${suffix}@gympro.test`;
+  const devPassword = "Gp9!" + randomUUID();
+  const { uid } = await adminAuth().createUser({ email, password: devPassword });
+  const pending = await firebaseSignIn("signInWithPassword", { email, password: devPassword });
+  await request("gyms", {}, pending, 403);
+  await assert.rejects(grantExistingDevAccess(uid, `otra-${suffix}@gympro.test`), /ese correo/);
+  assert.equal((await grantExistingDevAccess(uid, email)).id, uid);
+  assert.equal((await grantExistingDevAccess(uid, email)).id, uid);
+
+  const token = await firebaseSignIn("signInWithPassword", { email, password: devPassword });
+  const gymId = `alta-${suffix}`;
+  await request("gym-save", { gymId, name: "Gimnasio nuevo", createOnly: true }, token);
+  const adminEmail = `administrador-${suffix}@gympro.test`;
+  const password = "Gp9!" + randomUUID();
+  await request("staff-save", { role: "admin", email: adminEmail, password }, token, 200, gymId);
+  const adminToken = await firebaseSignIn("signInWithPassword", { email: adminEmail, password });
+  assert.equal((await request<AdminData>("admin", {}, adminToken)).gym.id, gymId);
+  await request("staff-accounts", {}, adminToken, 403, gymId);
+  await expectDirectFirestoreDenied(`gyms/${gymId}`, "GET", token);
+  await request("gyms", {}, pending, 403);
+});
+
+test("Los prototipos NFC y QR abren las reseñas y comparten el destino de Google Maps", async () => {
+  const suffix = randomUUID().slice(0, 8);
+  const email = `prototipos-${suffix}@gympro.test`;
+  const password = "Gp9!" + randomUUID();
+  await setupDevAccess(email, password);
+  const token = await firebaseSignIn("signInWithPassword", { email, password });
+  const gymId = `tags-${suffix}`;
+  const otherGym = `otros-${suffix}`;
+  await saveGym(gymId, "Gimnasio NFC y QR", true);
+  await saveGym(otherGym, "Otro gimnasio", true);
+
+  const origin = "https://gymbro--gympro-ce7eb.us-east4.hosted.app";
+  async function scan(link: string) {
+    const [, , gymId, prototypeId] = new URL(link).pathname.split("/");
+    return prototypeReview(gymId, prototypeId);
+  }
+
+  const nfc = { create: true, id: randomUUID(), name: "Tag de recepción", kind: "nfc" };
+  await request("prototype-save", nfc, undefined, 401, gymId);
+  const created = await request<HostedPrototype>("prototype-save", nfc, token, 200, gymId);
+  assert.equal(created.publicUrl, `${origin}/p/${gymId}/${nfc.id}`);
+  assert.equal(created.kind, "nfc");
+  assert.equal(await scan(created.publicUrl), null);
+  const legacyMapsUrl = "https://g.page/r/anterior/review";
+  const legacy = await gymCollection(gymId, "prototypes").add({ name: "Prototipo anterior", url: legacyMapsUrl });
+  const legacyLink = `${origin}/p/${gymId}/${legacy.id}`;
+  assert.deepEqual(await scan(legacyLink), { name: "Gimnasio NFC y QR", mapsUrl: legacyMapsUrl, backgroundUrl: null });
+
+  const initial = { name: "Reseñas del gimnasio", mapsUrl: "https://maps.app.goo.gl/recepcion" };
+  await request("review-save", initial, token, 200, gymId);
+  assert.deepEqual(await scan(created.publicUrl), { ...initial, backgroundUrl: null });
+
+  const qr = { ...nfc, id: randomUUID(), name: "QR de la puerta", kind: "qr" };
+  const second = await request<HostedPrototype>("prototype-save", qr, token, 200, gymId);
+  assert.equal(second.kind, "qr");
+  assert.notEqual(second.publicUrl, created.publicUrl);
+  const update = { ...nfc, create: false, name: "Tag principal", publicUrl: second.publicUrl };
+  await request("prototype-save", update, token, 404, otherGym);
+  const edited = await request<HostedPrototype>("prototype-save", update, token, 200, gymId);
+  assert.equal(edited.publicUrl, created.publicUrl);
+  assert.equal((await request<HostedPrototype>("prototype-save", nfc, token, 200, gymId)).name, update.name);
+  assert.equal(await scan(`${origin}/p/${otherGym}/${nfc.id}`), null);
+
+  const next = { ...initial, mapsUrl: "https://g.page/r/nuevo/review" };
+  await request("review-save", next, token, 200, gymId);
+  const inventory = await request<PrototypeInventoryData>("prototypes", {}, token, 200, gymId);
+  assert.equal(inventory.items.length, 3);
+  assert.equal(inventory.mapsUrl, next.mapsUrl);
+  const previous = inventory.items.find(({ id }) => id === legacy.id)!;
+  assert.equal(previous.kind, null);
+  const classified = await request<HostedPrototype>("prototype-save", { ...update, id: legacy.id }, token, 200, gymId);
+  assert.equal(classified.publicUrl, previous.publicUrl);
+  for (const url of [created.publicUrl, second.publicUrl, previous.publicUrl]) {
+    assert.deepEqual(await scan(url), { ...next, backgroundUrl: null });
+  }
+  const alternate = { ...update, customUrl: "https://example.org/reservas" };
+  await request("prototype-save", { ...alternate, customUrl: "javascript:alert(1)" }, token, 400, gymId);
+  await request("prototype-save", { ...alternate, customUrl: second.publicUrl }, token, 400, gymId);
+  const redirected = await request<HostedPrototype>("prototype-save", alternate, token, 200, gymId);
+  assert.equal(redirected.publicUrl, created.publicUrl);
+  assert.deepEqual(await scan(created.publicUrl), { redirectUrl: alternate.customUrl });
+  assert.deepEqual(await scan(second.publicUrl), { ...next, backgroundUrl: null });
+  await request("prototype-save", { ...alternate, customUrl: null }, token, 200, gymId);
+  assert.deepEqual(await scan(created.publicUrl), { ...next, backgroundUrl: null });
+  await request("prototype-delete", { id: nfc.id }, token, 404, otherGym);
+  await request("prototype-delete", { id: nfc.id }, token, 200, gymId);
+  assert.equal(await scan(created.publicUrl), null);
+  assert.equal((await request<PrototypeInventoryData>("prototypes", {}, token, 200, gymId)).items.length, 2);
+  await request("prototype-save", nfc, token, 404, gymId);
+  await expectDirectFirestoreDenied(`gyms/${gymId}/prototypes/${nfc.id}`, "GET", token);
 });

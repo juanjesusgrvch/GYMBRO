@@ -8,8 +8,8 @@ import { clientAuth } from "@/lib/firebase-client";
 import { defaultGymId, gymIdPattern, staffRole, type StaffRole } from "@/lib/access";
 import type { DateOnly } from "@/lib/models";
 
-export function Brand() {
-  return <Link href="/" className="brand" aria-label="GYMPRO, inicio">
+export function Brand({ href = "/" }: { href?: string }) {
+  return <Link href={href} className="brand" aria-label="GYMPRO, inicio">
     <span className="brand-icon"><Dumbbell size={23} aria-hidden /></span>
     <span>GYM<span className="brand-accent">PRO</span></span>
   </Link>;
@@ -25,14 +25,14 @@ export function Notice({ children, kind = "error" }: { children: ReactNode; kind
 
 type Session = { uid: string; authTime: string; gymId: string; role: StaffRole | null; member: boolean } | null;
 
-export function useSession() {
+export function useSession(mode: "default" | "gym" = "default") {
   const [session, setSession] = useState<Session | undefined>(undefined);
   const [configurationError, setConfigurationError] = useState(false);
   useEffect(() => {
     let valid = true;
     let revision = 0;
     try {
-      const stop = onIdTokenChanged(clientAuth(), async (user) => {
+      const stop = onIdTokenChanged(clientAuth(mode), async (user) => {
         const observation = ++revision;
         if (!user) {
           if (valid) setSession(null);
@@ -54,25 +54,28 @@ export function useSession() {
       setConfigurationError(true);
       setSession(null);
     }
-  }, []);
+  }, [mode]);
   return { session, configurationError };
 }
 
-export function Shell({ children, area }: { children: ReactNode; area: string }) {
+export function Shell({ children, area, mode = "default", showArea = false, footer }: {
+  children: ReactNode; area: string; mode?: "default" | "gym"; showArea?: boolean; footer?: ReactNode;
+}) {
   const [error, setError] = useState("");
   return <>
     <header className="topbar">
       <div className="topbar-inner">
-        <Brand />
-        <span className="area-label">{area}</span>
+        <Brand href={mode === "gym" ? "/?acceso=gimnasio" : "/"} />
+        <span className={showArea ? "area-label area-label-mobile" : "area-label"}>{area}</span>
         <button className="button button-quiet logout" type="button" onClick={() => {
-          void signOut(clientAuth()).catch(() => setError("No se pudo cerrar la sesión. Volvé a intentar."));
+          void signOut(clientAuth(mode)).catch(() => setError("No se pudo cerrar la sesión. Volvé a intentar."));
         }}><LogOut size={17} aria-hidden /> <span>Salir</span></button>
       </div>
     </header>
     <main className="shell">
       {error && <Notice>{error}</Notice>}
       {children}
+      {footer}
     </main>
   </>;
 }

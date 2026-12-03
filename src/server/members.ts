@@ -1,15 +1,18 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { defaultGymId } from "@/lib/access";
 import { Timestamp } from "firebase-admin/firestore";
-import type { HomeData, RenewalDays, Routine, User } from "@/lib/models";
+import type { HomeData, Routine, TrainingPlan, User } from "@/lib/models";
 import { addCalendarDays, gymDate, isExpired, renewUntil } from "@/lib/rules";
 import { RequestError } from "./errors";
 import { db } from "./firebase";
-import { gymCollection } from "./gyms";
+import { gymCollection, requireGym, validateQr } from "./gyms";
+import { gymLinks } from "./gym-links";
 import { legacyPinInUse, pinDigest, pinKey, pinRef } from "./pins";
 import { signInFeed } from "./enrollment";
+import { listExercises } from "./exercises";
+import { sealPin } from "./pin-vault";
 
-type MemberInput = Pick<User, "loginId" | "name" | "gender" | "age" | "currentWeight" | "service" | "promotion"> & {
+type MemberInput = Pick<User, "loginId"> & Partial<Pick<User, "name" | "gender" | "age" | "birthYear" | "currentWeight" | "service" | "promotion">> & {
   id?: string;
   pin?: string;
 };
@@ -22,31 +25,35 @@ export async function saveMember({ id, pin, ...profile }: MemberInput, gymId = d
   const login = gymCollection(gymId, "memberCredentials").doc(profile.loginId);
   const salt = pin ? randomBytes(16).toString("hex") : null;
   const hash = salt && pin ? (await pinDigest(pin, salt)).toString("hex") : null;
+  const sealedPin = pin ? sealPin(pin, gymId, memberId) : null;
   const key = pin?.length === 4 ? pinKey(pin) : null;
   const assigned = key ? pinRef(key) : null;
   const usedByLegacy = pin?.length === 4 && await legacyPinInUse(pin, memberId);
 
   await store.runTransaction(async (tx) => {
     const [current, credential] = await tx.getAll(member, login);
-    if (id && !current.exists) throw new RequestError(404, "Socio inexistente.");
+    if (id && (!current.exists || current.get("archived") === true)) throw new RequestError(404, "Socio inexistente.");
     if (current.exists && current.get("loginId") !== profile.loginId) {
       throw new RequestError(400, "El identificador de un socio existente es fijo.");
     }
     if (credential.exists && credential.get("uid") !== memberId) {
       throw new RequestError(409, "Ese identificador ya está en uso.");
     }
-    if (!credential.exists && !hash) throw new RequestError(400, "Ingresá un PIN para el socio.");
+    if (!current.exists && !credential.exists && !hash) throw new RequestError(400, "Ingresá un PIN para el socio.");
     const previousKey = credential.get("pinKey") as string | undefined;
     const occupied = assigned ? await tx.get(assigned) : null;
     const reservedUntil = (occupied?.get("reservedUntil") as Timestamp | undefined)?.toMillis() ?? 0;
     if (usedByLegacy || (occupied?.get("uid") && occupied.get("uid") !== memberId) || reservedUntil > Date.now()) {
       throw new RequestError(409, "Ese PIN ya está ocupado.");
     }
-    tx.set(member, { ...profile, id: memberId, paymentExpiryDate: current.get("paymentExpiryDate") ?? null }, { merge: true });
+    tx.set(member, { ...profile, id: memberId, role: "client", gymId, paymentExpiryDate: current.get("paymentExpiryDate") ?? null }, { merge: true });
+    if (gymId !== defaultGymId) {
+      tx.set(store.collection("users").doc(memberId), { id: memberId, role: "client", gymId }, { merge: true });
+    }
     if (hash) {
       if (previousKey && previousKey !== key) tx.update(pinRef(previousKey), { active: false });
       if (assigned) tx.set(assigned, { uid: memberId, gymId, active: true });
-      tx.set(login, { uid: memberId, salt, hash, pinKey: key });
+      tx.set(login, { uid: memberId, salt, hash, pinKey: key, sealedPin });
     }
   });
   return { id: memberId };
@@ -54,16 +61,37 @@ export async function saveMember({ id, pin, ...profile }: MemberInput, gymId = d
 
 export async function member(uid: string, gymId = defaultGymId): Promise<User> {
   const snapshot = await gymCollection(gymId, "users").doc(uid).get();
-  if (!snapshot.exists) throw new RequestError(403, "Esta cuenta no tiene un perfil de socio.");
-  return snapshot.data() as User;
+  if (typeof snapshot.get("loginId") !== "string" || snapshot.get("archived") === true) {
+    throw new RequestError(403, "Esta cuenta no tiene un perfil de socio habilitado.");
+  }
+  return { ...snapshot.data(), role: "client", gymId } as User;
+}
+
+export async function archiveMember(gymId: string, uid: string) {
+  const ref = gymCollection(gymId, "users").doc(uid);
+  await db().runTransaction(async (tx) => {
+    const current = await tx.get(ref);
+    const login = current.get("loginId");
+    if (typeof login !== "string") throw new RequestError(404, "No encontramos este socio.");
+    if (current.get("archived") === true) return;
+    const credential = await tx.get(gymCollection(gymId, "memberCredentials").doc(login));
+    const key = credential.get("pinKey");
+    const assignment = typeof key === "string" ? await tx.get(pinRef(key)) : null;
+    if (assignment?.get("uid") === uid && assignment.get("gymId") === gymId) tx.update(assignment.ref, { active: false });
+    tx.update(ref, { archived: true, archivedAt: Timestamp.now() });
+  });
+  return { id: uid };
 }
 
 export async function home(uid: string, gymId = defaultGymId): Promise<HomeData> {
   const today = gymDate();
-  const { name, age, currentWeight = null, paymentExpiryDate = null } = await member(uid, gymId);
-  const [routines, attendance] = await Promise.all([
+  const { name, age, birthYear, currentWeight = null, paymentExpiryDate = null } = await member(uid, gymId);
+  const [routines, attendance, exercises, gym, links] = await Promise.all([
     gymCollection(gymId, "routines").where("userId", "==", uid).get(),
     gymCollection(gymId, "attendanceLogs").doc(`${uid}_${today}`).get(),
+    listExercises(gymId),
+    requireGym(gymId),
+    gymLinks(gymId),
   ]);
   let membershipStatus: HomeData["membershipStatus"] = "active";
   if (paymentExpiryDate === null) membershipStatus = "unregistered";
@@ -71,26 +99,36 @@ export async function home(uid: string, gymId = defaultGymId): Promise<HomeData>
   else if (paymentExpiryDate <= addCalendarDays(today, 3)) membershipStatus = "expiring";
 
   return {
-    user: { name, age, currentWeight, paymentExpiryDate },
+    gym,
+    links,
+    user: { name, age: birthYear ? Number(today.slice(0, 4)) - birthYear : age, currentWeight, paymentExpiryDate },
     today,
     membershipStatus,
     attendanceToday: attendance.exists,
+    exercises: exercises.map(({ createdBy: _, ...exercise }) => exercise),
     routines: routines.docs.map((doc) => doc.data() as Routine)
       .sort((a, b) => a.routineName.localeCompare(b.routineName, "es")),
   };
 }
 
-export async function checkIn(uid: string, now = new Date(), gymId = defaultGymId) {
-  const { name } = await member(uid, gymId);
-  return recordVisit(uid, name, now, gymId);
+export async function memberAttendance(uid: string, gymId: string) {
+  const today = gymDate();
+  const attendance = await gymCollection(gymId, "attendanceLogs").doc(`${uid}_${today}`).get();
+  return { today, attendanceToday: attendance.exists };
 }
 
-async function recordVisit(uid: string, name: string, now: Date, gymId: string) {
+export async function checkIn(uid: string, now = new Date(), gymId = defaultGymId, qrKey?: string) {
+  const { name } = await member(uid, gymId);
+  return recordVisit(uid, name, now, gymId, qrKey);
+}
+
+async function recordVisit(uid: string, name: string, now: Date, gymId: string, qrKey?: string) {
   const today = gymDate(now);
   const id = `${uid}_${today}`;
   const store = db();
   const ref = gymCollection(gymId, "attendanceLogs").doc(id);
   await store.runTransaction(async (tx) => {
+    if (qrKey) validateQr((await tx.get(store.collection("gyms").doc(gymId))).get("qrKey"), qrKey);
     const existing = await tx.get(ref);
     if (existing.exists) return;
     const feed = await tx.get(signInFeed(gymId));
@@ -102,20 +140,25 @@ async function recordVisit(uid: string, name: string, now: Date, gymId: string) 
   return { id, today };
 }
 
-export async function renew(uid: string, days: RenewalDays, operationId: string, now = new Date(), gymId = defaultGymId) {
+export async function renew(uid: string, payment: { amountCents: number; plan: TrainingPlan }, operationId: string,
+  now = new Date(), gymId = defaultGymId) {
   const store = db();
   const memberRef = gymCollection(gymId, "users").doc(uid);
   const operation = gymCollection(gymId, "renewalOperations").doc(`${uid}_${operationId}`);
   const today = gymDate(now);
+  const days = payment.plan.days;
   return store.runTransaction(async (tx) => {
     const [profile, previous] = await tx.getAll(memberRef, operation);
-    if (!profile.exists) throw new RequestError(404, "Socio inexistente.");
+    if (typeof profile.get("loginId") !== "string" || profile.get("archived") === true) throw new RequestError(404, "Socio inexistente.");
     if (previous.exists) {
+      if (previous.get("plan.id") !== payment.plan.id || previous.get("amountCents") !== payment.amountCents) {
+        throw new RequestError(409, "Esta operación ya registró un cobro con otros datos.");
+      }
       return { paymentExpiryDate: (profile.data() as User).paymentExpiryDate };
     }
     const expiry = renewUntil(today, (profile.data() as User).paymentExpiryDate, days);
-    tx.update(memberRef, { paymentExpiryDate: expiry });
-    tx.create(operation, { userId: uid, days, paymentExpiryDate: expiry, date: Timestamp.fromDate(now) });
+    tx.update(memberRef, { paymentExpiryDate: expiry, lastPlanId: payment.plan.id });
+    tx.create(operation, { userId: uid, days, ...payment, paymentExpiryDate: expiry, date: Timestamp.fromDate(now) });
     return { paymentExpiryDate: expiry };
   });
 }

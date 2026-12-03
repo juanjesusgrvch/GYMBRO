@@ -1,7 +1,7 @@
-import { TrainingScreen } from "@/components/training";
+import { redirect } from "next/navigation";
 
 export const metadata = { title: "Entrenamiento" };
 
 export default async function Page({ params }: { params: Promise<{ routineId: string }> }) {
-  return <TrainingScreen routineId={(await params).routineId} />;
+  redirect(`/?rutina=${encodeURIComponent((await params).routineId)}`);
 }

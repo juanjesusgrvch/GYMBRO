@@ -21,7 +21,7 @@ export async function issueHomeCode(uid: string, gymId: string, code = randomByt
 
   await store.runTransaction(async (tx) => {
     const [profile, current, existing] = await tx.getAll(user, accessRef, candidate);
-    if (!profile.exists) throw new RequestError(403, "Esta cuenta no tiene un perfil de socio.");
+    if (!profile.exists || profile.get("archived") === true) throw new RequestError(403, "Esta cuenta no tiene un perfil de socio habilitado.");
     if (existing.exists && (existing.get("uid") !== uid || existing.get("gymId") !== gymId)) {
       throw new RequestError(409, "No se pudo asignar el código. Volvé a generar uno.");
     }
@@ -53,12 +53,12 @@ export async function homeToken(code: string, pin: string) {
     const gymId = access.get("gymId") as string;
     if (assigned.get("uid") === uid && assigned.get("gymId") === gymId && assigned.get("active") === true) {
       const profile = await tx.get(gymCollection(gymId, "users").doc(uid));
-      if (profile.exists) return { uid, gymId };
+      if (profile.exists && profile.get("archived") !== true) return { uid, gymId };
     }
     tx.set(attemptsRef, { count: failures + 1, until: Timestamp.fromMillis(until > now ? until : now + 5 * 60_000) });
     return null;
   });
 
   if (!identity) throw new RequestError(401, "Revisá tu código personal y tu PIN.");
-  return { token: await adminAuth().createCustomToken(identity.uid, { member: true, gymId: identity.gymId, homeAccess: true }) };
+  return { token: await adminAuth().createCustomToken(identity.uid, { role: "client", member: true, gymId: identity.gymId, homeAccess: true }) };
 }

@@ -14,38 +14,49 @@ Requiere Node.js 22 o posterior, npm y Java 21 para los emuladores de Firestore 
 
 `npm run emulators` restaura la última copia local y guarda los cambios al cerrar normalmente. Podés guardar una copia con el emulador activo usando `npm run emulators:save`.
 
-En **QR** podés imprimir el código del gimnasio seleccionado. En el entorno local, un QR con `localhost` apunta al dispositivo que lo escanea. Para probar en teléfonos, usá un entorno Firebase de prueba con la app en un origen HTTPS accesible desde los dispositivos y seteá ese origen en `GYMPRO_PUBLIC_ORIGIN`.
+En **Ingreso**, Desarrollo puede copiar la URL de asistencia, generar e imprimir el QR del gimnasio seleccionado y regenerarlo si necesita invalidar el anterior. La URL apunta por defecto a Firebase App Hosting. Para probar con otro despliegue, configurá `GYMPRO_PUBLIC_ORIGIN` con su origen.
 
 ## Accesos e inscripción
 
-- Desarrollo puede registrar gimnasios, cambiar de gimnasio, registrar enlaces a prototipos alojados y crear o rotar las claves del equipo. Cada gimnasio tiene una cuenta de dueño.
+- Desarrollo puede registrar gimnasios, cambiar de gimnasio, gestionar el inventario de prototipos NFC y QR y crear o rotar las claves del equipo. Cada gimnasio tiene una cuenta de dueño.
 - Administración ve indicadores, socios, cuotas, ejercicios, rutinas y la recepción de su gimnasio. El instructor tiene acceso a recepción, consulta de cuotas y asignación de rutinas en su propio gimnasio.
-- Desde el QR, el cliente entra con cuatro dígitos o pulsa **No tengo PIN · Solicitar inscripción** y lleva la referencia a recepción. El instructor completa los datos, puede sortear un PIN y dicta el código al cerrar el ticket. Al cerrar el ticket, registrá el importe y la vigencia del primer pago o ingresá el vencimiento de una cuota que el socio ya pagó. En ese caso también podés vincular una cuenta anterior que todavía no tenga PIN para el QR.
+- Desde el QR, el cliente ingresa con su PIN. Para un alta, el equipo abre **Agregar inscripción** desde Recepción o Socios, carga los datos y puede sortear el PIN. Ambos modos crean un socio y registran el plan y el importe. En **El socio ya pagó**, la vigencia se calcula desde la fecha de pago informada. Si falla el cierre, **Inscripciones pendientes de cierre** en Recepción permite retomar los campos guardados.
+- **Socios** muestra diez registros por página y permite buscar por nombre o PIN exacto y filtrar por cuota, género o último plan registrado. Administración y Desarrollo pueden dar de baja a un socio desde su ficha. La baja bloquea su acceso y conserva el historial del gimnasio.
 - Desde **Entrar desde casa**, el socio consulta su perfil y registra series con un código personal y su PIN. El código se genera en **Mi perfil → Acceso desde casa** después de ingresar. Volver a generarlo invalida el anterior. El equipo abre su panel con cuatro toques en **Acceso del equipo** o entrando directamente a `/admin`.
-- Los PIN asignados mediante el flujo nuevo se reservan en toda la base. Los socios anteriores pueden obtener un PIN para el QR mediante una inscripción vinculada o desde su perfil en Administración. Los QR impresos que no incluyan la clave del gimnasio se reemplazan desde el panel.
+- Los PIN asignados mediante el flujo nuevo se reservan en toda la base. Los socios anteriores pueden obtener un PIN desde su perfil en Administración. En **Renovar cuota**, el equipo puede buscar por nombre o por PIN exacto y consultar el último pago. Los QR impresos que no incluyan la clave del gimnasio se reemplazan desde el panel.
 
 ## Claves del equipo
 
-1. Configurá `FIREBASE_PROJECT_ID`, las credenciales de Firebase Admin, `DEV_EMAIL`, `DEV_PASSWORD` y un `STAFF_KEY_PEPPER` aleatorio de al menos 32 bytes en el entorno autorizado. Ejecutá `npm run staff:dev` para habilitar Desarrollo. Al volver a ejecutar el comando, la clave existente se conserva.
-2. Para rotar esa clave, cargá el mismo correo y la nueva clave en el entorno y ejecutá `npm run staff:dev -- --rotate`. El cambio requiere que la cuenta ya tenga el rol Desarrollo.
-3. Desde **/admin → Gimnasios**, Desarrollo despliega la tarjeta del gimnasio y abre **Configuración → Claves del equipo** para crear una cuenta por persona. Cada gimnasio tiene un administrador y puede tener varios moderadores. El panel permite asignar el correo real de la persona y una clave de 12 a 128 caracteres, ingresada o generada por Desarrollo.
+1. Para usar una cuenta existente, ubicá su UID y correo en **Firebase Authentication → Usuarios**. Con `FIREBASE_PROJECT_ID` y las credenciales de Firebase Admin del entorno elegido, ejecutá `npm run staff:dev -- --existing UID CORREO`. El comando asigna el rol Desarrollo a esa cuenta y conserva sus métodos de ingreso.
+2. Entrá a **/admin** con el correo y la clave de esa cuenta de Firebase Authentication.
+3. Creá el gimnasio con **Nuevo gimnasio** o abrí uno existente y elegí **Cuentas del equipo**. Seleccioná **Administrador**, ingresá el correo de la persona, pulsá **Generar clave** o escribí una de 12 a 128 caracteres y guardá con **Crear acceso**. Cada gimnasio tiene un administrador y puede tener varios moderadores. El servidor requiere `STAFF_KEY_PEPPER` de al menos 32 bytes para crear accesos fuera de los emuladores.
 4. Entregá el correo y la clave por un canal privado. Cada persona entra por **/admin**. Para rotar una clave del equipo, usá **Cambiar clave** junto a esa cuenta. La nueva clave se puede copiar en la confirmación y se descarta al pulsar **Listo**.
+
+Para crear una cuenta independiente de Desarrollo con correo y clave, configurá `DEV_EMAIL` y `DEV_PASSWORD` y ejecutá `npm run staff:dev`. Para rotar esa clave, configurá el mismo correo y la nueva clave y ejecutá `npm run staff:dev -- --rotate`.
 
 Los gimnasios se registran en Firestore al guardar un alta desde Desarrollo. El seed prepara únicamente el acceso local de Desarrollo en un archivo ignorado por Git.
 
 Firebase Auth gestiona las contraseñas. Firestore conserva una huella HMAC privada para reservar cada clave a una sola cuenta, incluso entre gimnasios. Conservá `STAFF_KEY_PEPPER` para que las reservas sigan siendo válidas. Las cuentas creadas antes de este control se incorporan a la reserva cuando cambian su clave desde el panel o con el comando de rotación de Desarrollo.
 
+## Prototipos NFC y QR
+
+En **/admin → Gimnasios → Configuración → Prototipos NFC y QR**, Desarrollo registra cada dispositivo con un nombre y tipo. Usá **Copiar enlace fijo** para grabar la URL en NFC Tools o pegarla en el generador de QR. El enlace usa el dominio de App Hosting `gymbro--gympro-ce7eb.us-east4.hosted.app` y la ruta `/p/<gimnasio>/<prototipo>`. Publicá la ruta en App Hosting y comprobá el enlace antes de grabar los dispositivos.
+
+Al escanear, se muestra por defecto la pantalla `/resenas/<gimnasio>` con el enlace de Google Maps del gimnasio. Desarrollo puede editar ese enlace desde **Configuración → Prototipos NFC y QR** o desde **Indicadores → Editar página de reseñas**. Para un prototipo particular, **Abrir otra URL en lugar de la página de reseñas** habilita una redirección HTTPS sin cambiar la dirección grabada. Al eliminar un prototipo se desactiva su enlace fijo. Si un dispositivo lleva grabada una URL directa, reemplazala una vez por el enlace fijo.
+
 ## Reseñas con NFC
 
-Desde **Indicadores → Reseñas en Google Maps**, el administrador o Desarrollo configura el nombre visible, el fondo vertical y el enlace al Perfil de Negocio. Para llevar al cliente al formulario de reseña, usá el enlace que Google entrega en **Conseguir más reseñas**. La página pública se habilita al guardar.
+Desde **Indicadores → Editar página de reseñas**, Desarrollo configura el nombre visible, el fondo vertical y el enlace al Perfil de Negocio. El botón **Reseñas en Google Maps** abre ese destino. Para llevar al cliente al formulario de reseña, usá el enlace que Google entrega en **Conseguir más reseñas**. La página pública se habilita al guardar.
 
-Copiá el enlace NFC del dashboard y grabalo como URL en el tag del mostrador. Cada gimnasio tiene su propia página en `/resenas/<gimnasio>`. La URL grabada se conserva aunque cambien el fondo o el destino de Google Maps. Para probar desde un celular, la URL debe usar el origen HTTPS accesible que configuraste en `GYMPRO_PUBLIC_ORIGIN`.
+Copiá el enlace NFC del dashboard y grabalo como URL en el tag del mostrador. Cada gimnasio tiene su propia página en `/resenas/<gimnasio>` con el dominio de App Hosting, incluso cuando se copia desde una vista local. La URL grabada se conserva aunque cambien el fondo o el destino de Google Maps. Las imágenes se guardan por gimnasio en el bucket de Firebase Storage `gympro-ce7eb.firebasestorage.app` para el proyecto de App Hosting, salvo que se configure otro bucket.
 
 ## Conectar un proyecto Firebase
 
 Creá una aplicación web, habilitá Email/Password en Firebase Auth y la base de datos Firestore. Cargá las opciones web en `NEXT_PUBLIC_FIREBASE_*`, el proyecto en `FIREBASE_PROJECT_ID` y el origen HTTPS de la app en `GYMPRO_PUBLIC_ORIGIN`. Quitá las variables de emulador y configurá Application Default Credentials en el entorno del servidor y un `PIN_PEPPER` aleatorio de uso exclusivo de la app. Aplicá las reglas de `firestore.rules` a tu proyecto. Para el fondo de reseñas, configurá el bucket de Cloud Storage en `FIREBASE_STORAGE_BUCKET` (también se acepta `NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET`) y aplicá `storage.rules`. El servicio de Next.js necesita permisos para leer, escribir y borrar objetos del bucket. El navegador carga el fondo publicado a través de la app.
 
 Usá el flujo de **Claves del equipo** para habilitar Desarrollo. Guardá la clave de producción en el gestor de secretos del entorno. La aplicación consulta Firestore desde el servidor.
+
+Publicá los índices de `firestore.indexes.json` para el historial de Socios. Configurá `GYMPRO_PIN_VIEW_KEY` con 32 bytes aleatorios codificados en Base64 en el gestor de secretos antes de activar nuevas altas o cambios de PIN. Conservá esa clave para consultar los PIN cifrados. Los PIN anteriores continúan sirviendo para ingresar y se pueden consultar después de asignar uno nuevo desde Socios.
 
 Las fechas de asistencia y renovación se calculan en Buenos Aires. El día indicado como vencimiento es el primer día fuera de vigencia. Un mes de cuota equivale a 30 días. La asistencia registra una visita por socio y por día exclusivamente cuando se valida el enlace del QR o NFC del gimnasio junto con el PIN. El perfil y el registro de rutinas se pueden usar desde casa sin sumar una visita.
 
@@ -55,4 +66,4 @@ Las fechas de asistencia y renovación se calculan en Buenos Aires. El día indi
 - `npm test`
 - `npm run test:integration` con los puertos del emulador libres
 - `npm run build`
-- Abrí el QR en un teléfono y verificá el teclado numérico, la solicitud de inscripción, el paso a Inicio y el cierre del modal al tocar la pantalla.
+- Abrí el QR en un teléfono y verificá el teclado numérico, el paso a Inicio y el cierre del modal al tocar la pantalla. Probá **Agregar inscripción** desde Recepción y Socios.

@@ -3,7 +3,8 @@
 import { Building2, ChevronDown, Settings } from "lucide-react";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { api, errorMessage } from "@/lib/api";
-import type { Gym, HostedPrototype } from "@/lib/models";
+import type { Gym } from "@/lib/models";
+import { PrototypeInventory } from "./prototype-inventory";
 import { Loading, Notice } from "./shared";
 import { StaffKeys } from "./staff-keys";
 
@@ -13,6 +14,7 @@ export function DevConsole({ openGym }: { openGym: (id: string) => void }) {
   const [creating, setCreating] = useState(false);
   const [expanded, setExpanded] = useState<string>();
   const [configured, setConfigured] = useState<string>();
+  const [staffGym, setStaffGym] = useState<string>();
   const refresh = useCallback(async () => {
     try {
       setGyms(await api<Gym[]>("gyms"));
@@ -31,7 +33,7 @@ export function DevConsole({ openGym }: { openGym: (id: string) => void }) {
 
   return <>
     <section className="hero compact">
-      <div><h1>Gimnasios</h1><p className="muted">Abrí un dashboard o gestioná los accesos de su equipo.</p></div>
+      <div><h1>Gimnasios</h1><p className="muted">Abrí un gimnasio para crear su cuenta de administrador o gestionar su equipo.</p></div>
       <div className="hero-icon"><Building2 size={52} strokeWidth={1.25} aria-hidden /></div>
     </section>
     <section aria-labelledby="dev-real-gyms">
@@ -44,7 +46,7 @@ export function DevConsole({ openGym }: { openGym: (id: string) => void }) {
       {creating && <GymForm onSaved={(gym) => {
         update(gym);
         setExpanded(gym.id);
-        setConfigured(gym.id);
+        setStaffGym(gym.id);
         setCreating(false);
       }} />}
       {error && <><Notice>{error}</Notice><button className="button button-secondary" type="button" onClick={() => void refresh()}>Reintentar</button></>}
@@ -54,24 +56,28 @@ export function DevConsole({ openGym }: { openGym: (id: string) => void }) {
         {gyms?.map((gym) => {
           const open = expanded === gym.id;
           const configOpen = configured === gym.id;
+          const staffOpen = staffGym === gym.id;
           return <details key={gym.id} className="admin-panel dev-gym-card" open={open} onToggle={(event) => {
             if (event.currentTarget.open) setExpanded(gym.id);
             else {
               setExpanded((current) => current === gym.id ? undefined : current);
               setConfigured((current) => current === gym.id ? undefined : current);
+              setStaffGym((current) => current === gym.id ? undefined : current);
             }
           }}>
             <summary><span><strong>{gym.name}</strong><small>{gym.id}</small></span><ChevronDown size={20} aria-hidden /></summary>
             {open && <div className="editor">
               <div className="staff-key-actions">
                 <button className="button button-primary" type="button" onClick={() => openGym(gym.id)}>Abrir dashboard</button>
+                <button className="button button-secondary" type="button" aria-expanded={staffOpen}
+                  onClick={() => setStaffGym(staffOpen ? undefined : gym.id)}>Cuentas del equipo</button>
                 <button className="button button-secondary" type="button" aria-expanded={configOpen}
                   onClick={() => setConfigured(configOpen ? undefined : gym.id)}><Settings size={17} aria-hidden /> Configuración</button>
               </div>
+              {staffOpen && <StaffKeys gymId={gym.id} />}
               {configOpen && <div className="editor dev-gym-config">
-                <StaffKeys gymId={gym.id} initiallyOpen />
                 <details><summary>Cambiar nombre</summary><GymForm gym={gym} onSaved={update} /></details>
-                <Prototypes gymId={gym.id} />
+                <PrototypeInventory gymId={gym.id} />
               </div>}
             </div>}
           </details>;
@@ -113,49 +119,4 @@ function GymForm({ gym, onSaved }: { gym?: Gym; onSaved: (gym: Gym) => void }) {
     {saved && <Notice kind="success">Nombre actualizado.</Notice>}
     <button className="button button-secondary" type="submit" disabled={busy}>{busy ? "Guardando…" : gym ? "Guardar nombre" : "Crear gimnasio"}</button>
   </form>;
-}
-
-function Prototypes({ gymId }: { gymId: string }) {
-  const [prototypes, setPrototypes] = useState<HostedPrototype[]>([]);
-  const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState<{ text: string; error: boolean }>();
-  const load = useCallback(async () => {
-    setPrototypes(await api<HostedPrototype[]>("prototypes", {}, gymId));
-  }, [gymId]);
-
-  useEffect(() => { void load().catch((reason) => setNotice({ error: true, text: errorMessage(reason) })); }, [load]);
-
-  async function save(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const form = event.currentTarget;
-    const values = Object.fromEntries(new FormData(form));
-    setBusy(true);
-    setNotice(undefined);
-    try {
-      await api("prototype-save", values, gymId);
-      form.reset();
-      setNotice({ error: false, text: "Prototipo guardado." });
-      await load();
-    } catch (error) { setNotice({ error: true, text: errorMessage(error) }); }
-    finally { setBusy(false); }
-  }
-
-  return <>
-    {notice && <Notice kind={notice.error ? "error" : "success"}>{notice.text}</Notice>}
-    <details>
-      <summary>Prototipos alojados</summary>
-      <div className="editor">
-        {prototypes.length ? <ul className="roster-list">{prototypes.map((item) => <li key={item.id}>
-          <a className="qr-url" href={item.url} target="_blank" rel="noopener noreferrer">{item.name}</a>
-        </li>)}</ul> : <p className="muted">Todavía no hay prototipos registrados para este gimnasio.</p>}
-        <form className="editor" onSubmit={(event) => void save(event)}>
-          <div className="editor-grid">
-            <label>Nombre<input name="name" maxLength={100} required /></label>
-            <label>Enlace HTTPS<input name="url" type="url" maxLength={2048} required /></label>
-          </div>
-          <button className="button button-secondary" type="submit" disabled={busy}>Agregar prototipo</button>
-        </form>
-      </div>
-    </details>
-  </>;
 }

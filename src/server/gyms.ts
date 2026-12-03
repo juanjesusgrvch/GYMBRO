@@ -1,7 +1,8 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { defaultGymId, type StaffRole } from "@/lib/access";
-import type { Gym, HostedPrototype, StaffAccount } from "@/lib/models";
+import type { Gym, StaffAccount } from "@/lib/models";
+import { hostedGymproOrigin } from "@/lib/reviews";
 import { RequestError } from "./errors";
 import { adminAuth, db } from "./firebase";
 import { reserveStaffKey } from "./staff-key-index";
@@ -52,22 +53,33 @@ export async function gymQrKey(gymId: string) {
   });
 }
 
-export async function requireQr(gymId: string, key: string) {
-  const record = await db().collection("gyms").doc(gymId).get();
-  const current = record.get("qrKey") as string | undefined;
-  if (!current || current.length !== key.length || !timingSafeEqual(Buffer.from(current), Buffer.from(key))) {
+export function validateQr(current: unknown, key: string) {
+  if (typeof current !== "string" || Buffer.byteLength(current) !== Buffer.byteLength(key) ||
+      !timingSafeEqual(Buffer.from(current), Buffer.from(key))) {
     throw new RequestError(403, "Escaneá el QR actualizado en la entrada de tu gimnasio.");
   }
 }
 
-export async function prototypes(gymId: string): Promise<HostedPrototype[]> {
-  const items = await gymCollection(gymId, "prototypes").orderBy("name").get();
-  return items.docs.map((doc) => ({ id: doc.id, name: doc.get("name"), url: doc.get("url") }));
+export async function requireQr(gymId: string, key: string) {
+  validateQr((await db().collection("gyms").doc(gymId).get()).get("qrKey"), key);
 }
 
-export async function savePrototype(gymId: string, name: string, url: string) {
-  const doc = await gymCollection(gymId, "prototypes").add({ name, url });
-  return { id: doc.id };
+export function checkInUrl(gymId: string, qrKey: string) {
+  const url = new URL("/asistencia", process.env.GYMPRO_PUBLIC_ORIGIN || hostedGymproOrigin);
+  url.searchParams.set("gym", gymId);
+  url.searchParams.set("qr", qrKey);
+  return url.toString();
+}
+
+export async function rotateGymQr(gymId: string, previous: string) {
+  const ref = db().collection("gyms").doc(gymId);
+  return db().runTransaction(async (tx) => {
+    const current = await tx.get(ref);
+    if (current.get("qrKey") !== previous) throw new RequestError(409, "El QR cambió. Actualizá el panel para ver el enlace vigente.");
+    const key = randomBytes(32).toString("base64url");
+    tx.update(ref, { qrKey: key });
+    return { url: checkInUrl(gymId, key) };
+  });
 }
 
 export async function staffAccounts(gymId: string): Promise<StaffAccount[]> {
@@ -94,7 +106,7 @@ export async function setupDevAccess(email: string, password: string, rotate = f
     return null;
   });
   if (existing) {
-    if (existing.customClaims?.role !== "dev") {
+    if (existing.customClaims?.role !== "dev" && existing.customClaims?.role !== "developer") {
       throw new RequestError(409, "Ese correo ya está asignado a otra cuenta. Usá uno exclusivo de Desarrollo.");
     }
     if (rotate) {
@@ -102,19 +114,50 @@ export async function setupDevAccess(email: string, password: string, rotate = f
       await auth.updateUser(existing.uid, { password });
       await auth.revokeRefreshTokens(existing.uid);
     }
+    const gymId = typeof existing.customClaims.gymId === "string" ? existing.customClaims.gymId : defaultGymId;
+    await db().collection("users").doc(existing.uid).set({ id: existing.uid, role: "developer", gymId }, { merge: true });
+    if (existing.customClaims.role !== "developer") {
+      await auth.setCustomUserClaims(existing.uid, { ...existing.customClaims, role: "developer", gymId });
+    }
     return { id: existing.uid };
   }
   if (rotate) throw new RequestError(404, "Primero creá la cuenta de Desarrollo con npm run staff:dev.");
   await reserveStaffKey(email, password);
   const user = await auth.createUser({ email, password, disabled: true });
+  const identity = db().collection("users").doc(user.uid);
   try {
-    await auth.setCustomUserClaims(user.uid, { role: "dev", gymId: defaultGymId });
+    await identity.create({ id: user.uid, role: "developer", gymId: defaultGymId });
+    await auth.setCustomUserClaims(user.uid, { role: "developer", gymId: defaultGymId });
     await auth.updateUser(user.uid, { disabled: false });
   } catch (error) {
-    await auth.deleteUser(user.uid).catch(() => {});
+    await Promise.allSettled([auth.deleteUser(user.uid), identity.delete()]);
     throw error;
   }
   return { id: user.uid };
+}
+
+export async function grantExistingDevAccess(uid: string, email: string) {
+  requireStaffEmail(email);
+  const auth = adminAuth();
+  const user = await auth.getUser(uid).catch((error: { code?: string }) => {
+    if (error.code !== "auth/user-not-found") throw error;
+    throw new RequestError(404, "El UID no existe en Authentication para este proyecto.");
+  });
+  if (user.disabled || user.email?.toLowerCase() !== email) {
+    throw new RequestError(409, "El UID debe corresponder a una cuenta activa con ese correo.");
+  }
+  if (!user.providerData.some(({ providerId }) => providerId === "password")) {
+    throw new RequestError(409, "La cuenta tiene que admitir el ingreso por correo y clave.");
+  }
+  const claims = user.customClaims ?? {};
+  if (claims.member === true || claims.admin === true ||
+    (claims.role !== undefined && claims.role !== "dev" && claims.role !== "developer")) {
+    throw new RequestError(409, "Esta cuenta ya tiene otro acceso asignado en GYMPRO.");
+  }
+  if (claims.role !== "developer") {
+    await auth.setCustomUserClaims(uid, { ...claims, role: "developer" });
+  }
+  return { id: uid };
 }
 
 export async function rotateStaffKey(gymId: string, uid: string, password: string) {
@@ -159,6 +202,7 @@ export async function provisionStaff(gymId: string, role: Exclude<StaffRole, "de
   }
   await reserveStaffKey(email, password);
   const user = account ?? await auth.createUser({ email, password, disabled: true });
+  const identity = db().collection("users").doc(user.uid);
   const directory = gymCollection(gymId, "staffAccounts").doc(user.uid);
   const owner = role === "admin" ? gymCollection(gymId, "staffSettings").doc("owner") : null;
   try {
@@ -174,12 +218,15 @@ export async function provisionStaff(gymId: string, role: Exclude<StaffRole, "de
       await auth.revokeRefreshTokens(user.uid);
     }
     await auth.setCustomUserClaims(user.uid, { role, gymId });
-    await directory.set({ email, role });
+    const batch = db().batch();
+    batch.set(directory, { email, role });
+    batch.set(identity, { id: user.uid, role, gymId }, { merge: true });
+    await batch.commit();
     if (!account) await auth.updateUser(user.uid, { disabled: false });
   } catch (error) {
     if (!account) {
       await Promise.allSettled([
-        auth.deleteUser(user.uid), directory.delete(), owner && db().runTransaction(async (tx) => {
+        auth.deleteUser(user.uid), directory.delete(), identity.delete(), owner && db().runTransaction(async (tx) => {
           const record = await tx.get(owner);
           if (record.get("uid") === user.uid) tx.delete(owner);
         }),

@@ -1,0 +1,176 @@
+"use client";
+
+import { ChevronRight } from "lucide-react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { type api as request } from "@/lib/api";
+import { searchExercises, variantLabel } from "@/lib/exercise-search";
+import type { AdminData, CatalogExercise, ExerciseVariant, WorkoutRecordRow } from "@/lib/models";
+import { DashboardDialog, localDate } from "./dashboard-fields";
+import { ExerciseSearch } from "./routine-editor";
+import { ExerciseOptions } from "./exercise-options";
+import { RoutineMemberPicker } from "./routine-pickers";
+import { Loading, Notice } from "./shared";
+import { Pager, useWorkoutHistory } from "./workout-history";
+import { setLabel, WorkoutRecordDialog } from "./workout-record";
+
+const facets = [
+  { key: "muscle", label: "Músculo", values: (exercise: CatalogExercise, variant: ExerciseVariant) =>
+    [variant.primaryMuscle ?? exercise.muscleGroup, ...(variant.secondaryMuscles ?? exercise.secondaryMuscles ?? [])] },
+  { key: "variant", label: "Variante", values: (_: CatalogExercise, variant: ExerciseVariant) => [variant.variantName] },
+  { key: "implement", label: "Implemento", values: (_: CatalogExercise, variant: ExerciseVariant) => variant.implement ? [variant.implement] : [] },
+  { key: "category", label: "Categoría", values: (exercise: CatalogExercise, variant: ExerciseVariant) =>
+    [...(exercise.categories ?? []), ...(variant.categories ?? [])] },
+] as const;
+type FacetKey = typeof facets[number]["key"];
+type Filters = Partial<Record<FacetKey, string>>;
+const collator = new Intl.Collator("es", { sensitivity: "base" });
+
+export function ExerciseCatalogPanel({ api, exercises, users = [], memberId, actions, edit }: {
+  api: typeof request; exercises: CatalogExercise[]; users?: AdminData["users"]; memberId?: string;
+  actions?: ReactNode; edit?: (exercise: CatalogExercise) => ReactNode;
+}) {
+  const [query, setQuery] = useState("");
+  const [filters, setFilters] = useState<Filters>({});
+  const [page, setPage] = useState(1);
+  const [selected, setSelected] = useState<{ exerciseId: string; variantId: string }>();
+  const [tracked, setTracked] = useState<string[]>([]);
+  const [revision, setRevision] = useState(0);
+
+  useEffect(() => {
+    if (!memberId) return;
+    let current = true;
+    void api<string[]>("workout-exercise-ids").then((ids) => { if (current) setTracked(ids); }).catch(() => {});
+    return () => { current = false; };
+  }, [api, memberId, revision]);
+
+  const { matches, options } = useMemo(() => {
+    const search = searchExercises(exercises, query);
+    const options = new Map(facets.map((facet) => [facet.key, new Set<string>()]));
+    const matches = search.flatMap(({ exercise, variants, score }) => {
+      const narrowed = variants.filter((variant) => {
+        const excluded = facets.filter((facet) => {
+          const value = filters[facet.key];
+          return value && !facet.values(exercise, variant).includes(value);
+        });
+        for (const facet of facets) {
+          if (!excluded.length || (excluded.length === 1 && excluded[0].key === facet.key)) {
+            for (const value of facet.values(exercise, variant)) options.get(facet.key)?.add(value);
+          }
+        }
+        return !excluded.length;
+      });
+      return narrowed.length ? [{ exercise, variants: narrowed, score }] : [];
+    });
+    const hasRecord = new Set(tracked);
+    matches.sort((a, b) => Number(hasRecord.has(b.exercise.id)) - Number(hasRecord.has(a.exercise.id)) ||
+      ((!hasRecord.has(a.exercise.id) && query.trim()) ? b.score - a.score : 0) || collator.compare(a.exercise.name, b.exercise.name));
+    return { matches, options };
+  }, [exercises, filters, query, tracked]);
+
+  const pageCount = Math.max(1, Math.ceil(matches.length / 10));
+  const current = Math.min(page, pageCount);
+  const exercise = exercises.find(({ id }) => id === selected?.exerciseId);
+  return <section className="admin-panel editor">
+    <div className="desk-heading"><h2>Ejercicios</h2>{actions}</div>
+    <ExerciseSearch query={query} count={matches.length} onChange={(value) => { setQuery(value); setPage(1); }} />
+    <div className="exercise-facets">
+      {facets.map(({ key, label }) => {
+        const values = [...(options.get(key) ?? [])].sort(collator.compare);
+        const value = filters[key] ?? "";
+        return <label key={key}>{label}<select value={value} onChange={(event) => {
+          setFilters({ ...filters, [key]: event.target.value }); setPage(1);
+        }}>
+          <option value="">Todos</option>
+          {value && !values.includes(value) && <option>{value}</option>}
+          {values.map((option) => <option key={option}>{option}</option>)}
+        </select></label>;
+      })}
+    </div>
+    {Object.values(filters).some(Boolean) && <button className="button button-secondary" type="button"
+      onClick={() => { setFilters({}); setPage(1); }}>Limpiar filtros</button>}
+    {matches.length ? <ul className="workout-record-list">
+      {matches.slice((current - 1) * 10, current * 10).map(({ exercise, variants }) => <li key={exercise.id}>
+        <button className="exercise-catalog-row" type="button" onClick={() => setSelected({ exerciseId: exercise.id, variantId: variants[0].variantId })}>
+          <span><strong>{exercise.name}</strong><small>{exercise.muscleGroup} · {variantLabel(variants[0])}</small></span>
+          <ChevronRight size={18} aria-hidden />
+        </button>
+      </li>)}
+    </ul> : <p className="muted">No hay ejercicios para esos filtros.</p>}
+    <Pager page={current} pageCount={pageCount} change={setPage} />
+    {exercise && selected && <ExerciseDialog key={exercise.id} exercise={exercise} initialVariant={selected.variantId}
+      users={users} memberId={memberId} api={api} edit={edit} close={() => setSelected(undefined)}
+      saved={() => setRevision((value) => value + 1)} />}
+  </section>;
+}
+
+function ExerciseDialog({ exercise, initialVariant, users, memberId, api, close, saved, edit }: {
+  exercise: CatalogExercise; initialVariant: string; users: AdminData["users"]; memberId?: string; api: typeof request;
+  close: () => void; saved: () => void; edit?: (exercise: CatalogExercise) => ReactNode;
+}) {
+  const [variantId, setVariantId] = useState(initialVariant);
+  const [filterVariant, setFilterVariant] = useState(false);
+  const [tab, setTab] = useState<"history" | "info">("history");
+  const [uid, setUid] = useState(memberId ?? "");
+  const [page, setPage] = useState(1);
+  const [revision, setRevision] = useState(0);
+  const [preview, setPreview] = useState(false);
+  const [missing, setMissing] = useState(false);
+  const [selected, setSelected] = useState<WorkoutRecordRow>();
+  const [recordId, setRecordId] = useState("");
+  const variant = exercise.variants.find((item) => item.variantId === variantId);
+  const historyVariant = filterVariant || exercise.variants.length === 1 ? variantId : undefined;
+  const { result, error } = useWorkoutHistory(api, tab === "history" ? uid : "", !memberId, page, revision, exercise.id, historyVariant);
+  return <DashboardDialog title={exercise.name} close={close}>
+    <p className="muted">{variant ? variantLabel(variant) : exercise.muscleGroup}</p>
+    {exercise.variants.length > 1 && <ExerciseOptions exercise={exercise} value={variantId} onChange={(id) => { setVariantId(id); setPage(1); }} />}
+    <div className="routine-levels" role="group" aria-label="Detalles del ejercicio">
+      <button className="button button-secondary" type="button" aria-pressed={tab === "history"} onClick={() => setTab("history")}>Registro del ejercicio</button>
+      <button className="button button-secondary" type="button" aria-pressed={tab === "info"} onClick={() => setTab("info")}>Información</button>
+    </div>
+    {tab === "history" ? <>
+      {!memberId && <RoutineMemberPicker users={users} value={uid} api={api} onChange={(id) => { setUid(id); setPage(1); }} />}
+      {exercise.variants.length > 1 && <label className="inline-check"><input type="checkbox" checked={filterVariant}
+        onChange={(event) => { setFilterVariant(event.target.checked); setPage(1); }} /> Ver solo la variante y el implemento seleccionados</label>}
+      {error && <Notice>{error}</Notice>}
+      {uid && !result && !error && <Loading />}
+      {result && (result.total ? <>
+        <div className="metrics workout-metrics">
+          <div><span>Entrenamientos</span><strong>{result.total}</strong></div>
+          <div><span>Última serie</span><strong>{result.latest && setLabel(result.latest)}</strong></div>
+          {historyVariant && <div><span>Mejor serie</span><strong>{result.best && setLabel(result.best)}</strong></div>}
+        </div>
+        <ul className="workout-record-list">{result.rows.map((row) => <li key={row.id}>
+          <button className="exercise-catalog-row" type="button" onClick={() => setSelected(row)}>
+            <span><strong>{row.routineName}</strong><small>{localDate.format(new Date(row.date))} · {row.sets.length} series</small></span>
+            <ChevronRight size={18} aria-hidden />
+          </button>
+        </li>)}</ul>
+        <Pager page={result.page} pageCount={result.pageCount} change={setPage} />
+      </> : <p className="muted">{memberId
+        ? "Incluí este ejercicio en alguna rutina y completala para ver el registro de tu progreso."
+        : "Este socio todavía no tiene registros para esta variante."}</p>)}
+    </> : <>
+      <div><h3>Recomendación de técnica</h3><p>{exercise.techniqueRecommendation || "Todavía no hay una recomendación de técnica."}</p></div>
+      <button className="button button-secondary" type="button" onClick={() => { setMissing(false); setPreview(true); }}>Vista previa</button>
+      {!memberId && <p className="muted">Archivo de vista previa <code>{exercise.id}.webp</code></p>}
+      {edit?.(exercise)}
+    </>}
+    {preview && <DashboardDialog title={`Vista previa de ${exercise.name}`} close={() => setPreview(false)}>
+      {missing ? <p className="muted">La imagen del ejercicio todavía no está cargada.</p>
+        : <img className="exercise-preview-image" src={`/ejercicios/${encodeURIComponent(exercise.id)}.webp`}
+          alt={`Demostración de ${exercise.name}`} onError={() => setMissing(true)} />}
+    </DashboardDialog>}
+    {selected && <DashboardDialog title={`${exercise.name} · ${localDate.format(new Date(selected.date))}`} close={() => setSelected(undefined)}>
+      <p>{selected.routineName}</p>
+      <ol className="series-list">{selected.sets.map((set, index) => {
+        const option = exercise.variants.find(({ variantId }) => variantId === set.variantId);
+        return <li key={index}><span>Serie {index + 1}{option && ` · ${variantLabel(option)}`}</span><strong>{setLabel(set)}</strong></li>;
+      })}</ol>
+      <button className="button button-secondary" type="button" onClick={() => { setRecordId(selected.id); setSelected(undefined); }}>
+        Ver registro completo de la rutina
+      </button>
+    </DashboardDialog>}
+    {recordId && <WorkoutRecordDialog key={recordId} api={api} record={recordId} staffUid={memberId ? undefined : uid}
+      close={() => setRecordId("")} saved={() => { setRevision((value) => value + 1); saved(); }} />}
+  </DashboardDialog>;
+}

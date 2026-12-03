@@ -7,8 +7,7 @@ import { Loading, Notice } from "./shared";
 
 const roleLabels = { admin: "Administrador", instructor: "Moderador / Instructor" } as const;
 
-export function StaffKeys({ gymId, initiallyOpen = false }: { gymId: string; initiallyOpen?: boolean }) {
-  const [open, setOpen] = useState(initiallyOpen);
+export function StaffKeys({ gymId }: { gymId: string }) {
   const [accounts, setAccounts] = useState<StaffAccount[]>();
   const [error, setError] = useState("");
   const [editing, setEditing] = useState<StaffAccount>();
@@ -23,24 +22,18 @@ export function StaffKeys({ gymId, initiallyOpen = false }: { gymId: string; ini
 
   useEffect(() => { void load(); }, [load]);
 
-  return <details open={open} onToggle={(event) => {
-    setOpen(event.currentTarget.open);
-    if (!event.currentTarget.open) setEditing(undefined);
-  }}>
-    <summary>Claves del equipo</summary>
-    {open && <div className="editor">
-      {error && <><Notice>{error}</Notice>
-        <button type="button" className="button button-secondary" onClick={() => void load()}>Actualizar accesos</button></>}
-      {accounts ? <>
-        {accounts.length ? <ul className="roster-list">{accounts.map((account) => <li key={account.id}>
-          <span>{account.email} · {roleLabels[account.role]}</span>
-          <button className="button button-quiet" type="button" onClick={() => setEditing(account)}>Cambiar clave</button>
-        </li>)}</ul> : <p className="muted">Todavía no hay accesos para este gimnasio.</p>}
-        <StaffKeyForm key={editing?.id ?? "new"} gymId={gymId} account={editing}
-          hasOwner={accounts.some(({ role }) => role === "admin")} onSaved={load} onCancel={() => setEditing(undefined)} />
-      </> : !error && <Loading />}
-    </div>}
-  </details>;
+  return <section className="editor" aria-label="Cuentas del equipo">
+    {error && <><Notice>{error}</Notice>
+      <button type="button" className="button button-secondary" onClick={() => void load()}>Actualizar accesos</button></>}
+    {accounts ? <>
+      {accounts.length ? <ul className="roster-list">{accounts.map((account) => <li key={account.id}>
+        <span>{account.email} · {roleLabels[account.role]}</span>
+        <button className="button button-quiet" type="button" onClick={() => setEditing(account)}>Cambiar clave</button>
+      </li>)}</ul> : <p className="muted">Todavía no hay accesos para este gimnasio.</p>}
+      <StaffKeyForm key={editing?.id ?? "new"} gymId={gymId} account={editing}
+        hasOwner={accounts.some(({ role }) => role === "admin")} onSaved={load} onCancel={() => setEditing(undefined)} />
+    </> : !error && <Loading />}
+  </section>;
 }
 
 function StaffKeyForm({ gymId, account, hasOwner, onSaved, onCancel }: {
@@ -113,7 +106,7 @@ function StaffKeyForm({ gymId, account, hasOwner, onSaved, onCancel }: {
   </section>;
 
   return <form className="editor" onSubmit={(event) => void save(event)}>
-    <h3>{account ? "Cambiar clave del acceso seleccionado" : "Crear un acceso"}</h3>
+    <h3>{account ? "Cambiar clave del acceso seleccionado" : hasOwner ? "Crear un acceso" : "Crear el primer administrador"}</h3>
     <div className="editor-grid">
       <label>Rol{account ? <input readOnly value={roleLabels[account.role]} /> :
         <select key={String(hasOwner)} name="role" defaultValue={hasOwner ? "instructor" : "admin"} disabled={busy}>

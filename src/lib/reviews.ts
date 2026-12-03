@@ -1,4 +1,5 @@
 export const reviewHeading = "¿Te gusta este Gym?";
+export const hostedGymproOrigin = "https://gymbro--gympro-ce7eb.us-east4.hosted.app";
 export const maxReviewSourceBytes = 30 * 1024 * 1024;
 export const maxReviewBackgroundBytes = 900 * 1024;
 export const maxReviewBackgroundBase64 = Math.ceil(maxReviewBackgroundBytes / 3) * 4;
@@ -28,4 +29,16 @@ export function isGoogleMapsUrl(value: string) {
 
 export function reviewPath(gymId: string) {
   return `/resenas/${gymId}`;
+}
+
+export function prototypeRedirect(value: unknown) {
+  if (typeof value !== "string") return null;
+  try {
+    const url = new URL(value);
+    if (url.protocol !== "https:" || url.username || url.password) return null;
+    if (url.origin === hostedGymproOrigin && url.pathname.startsWith("/p/")) return null;
+    return url.href;
+  } catch {
+    return null;
+  }
 }

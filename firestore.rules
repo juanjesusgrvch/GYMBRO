@@ -1,6 +1,8 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+    // GYMPRO usa Firestore exclusivamente por medio de su API y el SDK Admin.
+    // La API verifica la identidad, el rol, el gimnasio y la autoría.
     match /{document=**} {
       allow read, write: if false;
     }

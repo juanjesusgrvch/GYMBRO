@@ -1,4 +1,4 @@
-import type { DateOnly, RenewalDays, WorkoutSet } from "./models";
+import type { DateOnly, WorkoutSet } from "./models";
 
 const localDate = new Intl.DateTimeFormat("en-CA", {
   timeZone: "America/Argentina/Buenos_Aires",
@@ -19,7 +19,7 @@ export function addCalendarDays(from: DateOnly, days: number): DateOnly {
   return date.toISOString().slice(0, 10) as DateOnly;
 }
 
-export function renewUntil(today: DateOnly, expiry: DateOnly | null, days: RenewalDays): DateOnly {
+export function renewUntil(today: DateOnly, expiry: DateOnly | null, days: number): DateOnly {
   return addCalendarDays(expiry && expiry > today ? expiry : today, days);
 }
 

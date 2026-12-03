@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { errorMessage } from "@/lib/api";
 import {
-  isGoogleMapsUrl, maxReviewBackgroundBytes, maxReviewSourceBytes, reviewHeading, type ReviewSettings,
+  isGoogleMapsUrl, maxReviewBackgroundBytes, maxReviewSourceBytes, type ReviewSettings,
 } from "@/lib/reviews";
 import { Loading, Notice } from "./shared";
 import { useStaffApi } from "./staff-access";
@@ -56,15 +56,15 @@ function encodeBackground(blob: Blob): Promise<string> {
   });
 }
 
-export function ReviewManagement() {
+export function ReviewManagement({ onSaved }: { onSaved?: (settings: ReviewSettings) => void }) {
   const [opened, setOpened] = useState(false);
   return <details className="admin-panel" onToggle={(event) => { if (event.currentTarget.open) setOpened(true); }}>
-    <summary>Reseñas en Google Maps</summary>
-    {opened && <ReviewEditor />}
+    <summary>Editar página de reseñas</summary>
+    {opened && <ReviewEditor onSaved={onSaved} />}
   </details>;
 }
 
-function ReviewEditor() {
+function ReviewEditor({ onSaved }: { onSaved?: (settings: ReviewSettings) => void }) {
   const request = useStaffApi();
   const [settings, setSettings] = useState<ReviewSettings>();
   const [name, setName] = useState("");
@@ -124,6 +124,7 @@ function ReviewEditor() {
         name, mapsUrl, background: background instanceof Blob ? await encodeBackground(background) : background,
       });
       setSettings(data);
+      onSaved?.(data);
       setName(data.name);
       setMapsUrl(data.mapsUrl);
       setBackground(undefined);
@@ -156,9 +157,8 @@ function ReviewEditor() {
   </div> : <Loading />;
 
   const image = background === null ? null : background ? preview : settings.backgroundUrl;
-  return <div className="editor">
+  return <div className="editor review-editor">
     <form className="editor" onSubmit={(event) => void save(event)}>
-      <div className="review-fixed-heading"><span className="muted">Título fijo de la página</span><strong>{reviewHeading}</strong></div>
       <div className="editor-grid">
         <label>Nombre visible del gimnasio<input value={name} required maxLength={100} disabled={busy}
           onChange={(event) => setName(event.currentTarget.value)} /></label>
@@ -171,7 +171,7 @@ function ReviewEditor() {
           if (file) void pick(file);
           event.currentTarget.value = "";
         }} /></label>
-      <p className="muted" id="review-image-help">Usá una foto vertical, idealmente de 1080 × 1920 px. JPG, PNG o WebP de hasta 30 MB.</p>
+      <p className="muted" id="review-image-help">Foto vertical · JPG, PNG o WebP · hasta 30 MB</p>
       {image && <div className="review-background-preview">
         <img src={image} alt="Vista previa del fondo" />
         <button className="button button-secondary" type="button" disabled={busy || checking}
@@ -185,10 +185,9 @@ function ReviewEditor() {
     </form>
     <div className="editor">
       <label>Enlace para el tag NFC<input ref={nfcLink} value={settings.pageUrl} readOnly /></label>
-      <p className="muted">Grabá esta URL en el tag del mostrador.</p>
       <div className="review-settings-actions">
-        <button className="button button-secondary" type="button" onClick={() => void copyLink()}>Copiar enlace NFC</button>
-        {settings.mapsUrl && <a className="button button-quiet" href={settings.pageUrl} target="_blank" rel="noopener noreferrer">Ver página</a>}
+        {settings.mapsUrl && <a className="button button-secondary" href={settings.pageUrl} target="_blank" rel="noopener noreferrer">Ver página</a>}
+        <button className="button button-quiet" type="button" onClick={() => void copyLink()}>Copiar enlace NFC</button>
       </div>
     </div>
     {notice && <Notice kind={notice.ok ? "success" : "error"}>{notice.text}</Notice>}

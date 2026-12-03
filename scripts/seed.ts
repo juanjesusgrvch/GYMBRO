@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { setupDevAccess } from "../src/server/gyms";
+import { grantExistingDevAccess, setupDevAccess } from "../src/server/gyms";
 import { RequestError } from "../src/server/errors";
 
 const accessFile = "secrets/gympro-dev.local.json";
@@ -38,6 +38,21 @@ async function localDeveloper() {
 async function main() {
   const setupOnly = process.argv.includes("--dev-access");
   const rotate = process.argv.includes("--rotate");
+  const existing = process.argv.indexOf("--existing");
+  if (existing >= 0) {
+    const uid = process.argv[existing + 1]?.trim();
+    const email = process.argv[existing + 2]?.trim().toLowerCase();
+    if (!setupOnly || rotate || !uid || uid.length > 128 || !email) {
+      throw new Error("Usá npm run staff:dev -- --existing UID CORREO.");
+    }
+    if (!process.env.FIREBASE_PROJECT_ID ||
+      (process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID && process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID !== process.env.FIREBASE_PROJECT_ID)) {
+      throw new Error("Revisá que el proyecto de Firebase Admin coincida con el de la app.");
+    }
+    await grantExistingDevAccess(uid, email);
+    console.log("Acceso de Desarrollo habilitado para la cuenta existente.");
+    return;
+  }
   if (setupOnly || rotate) {
     const email = process.env.DEV_EMAIL?.trim().toLowerCase();
     const password = process.env.DEV_PASSWORD;

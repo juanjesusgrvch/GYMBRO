@@ -1,11 +1,11 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { api, errorMessage } from "@/lib/api";
+import { errorMessage, type api as request } from "@/lib/api";
 import type { HomeData } from "@/lib/models";
 import { formatWeight, Notice } from "./shared";
 
-export function MemberProfile({ user }: { user: HomeData["user"] }) {
+export function MemberProfile({ user, api }: { user: HomeData["user"]; api: typeof request }) {
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");

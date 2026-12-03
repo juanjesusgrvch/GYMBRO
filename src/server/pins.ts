@@ -31,16 +31,23 @@ export function randomPin() {
 }
 
 export async function legacyPinInUse(pin: string, uid?: string) {
+  return Boolean(await legacyPinOwner(pin, uid));
+}
+
+export async function legacyPinOwner(pin: string, omitUid?: string): Promise<string | undefined> {
   const credentials = await gymCollection(defaultGymId, "memberCredentials").select("uid", "salt", "hash", "pinKey").get();
-  const legacy = credentials.docs.filter((doc) => doc.get("pinKey") === undefined && doc.get("uid") !== uid);
+  const legacy = credentials.docs.filter((doc) => doc.get("pinKey") === undefined &&
+    typeof doc.get("uid") === "string" && doc.get("uid") !== omitUid);
   for (let index = 0; index < legacy.length; index += 4) {
     const matches = await Promise.all(legacy.slice(index, index + 4).map(async (doc) => {
       const candidate = await pinDigest(pin, doc.get("salt"));
-      return timingSafeEqual(candidate, Buffer.from(doc.get("hash"), "hex"));
+      const hash = Buffer.from(doc.get("hash"), "hex");
+      return candidate.length === hash.length && timingSafeEqual(candidate, hash) ? doc.get("uid") as string : undefined;
     }));
-    if (matches.includes(true)) return true;
+    const owner = matches.find(Boolean);
+    if (owner) return owner;
   }
-  return false;
+  return undefined;
 }
 
 export async function qrToken(gymId: string, qrKey: string, pin: string) {
@@ -58,8 +65,9 @@ export async function qrToken(gymId: string, qrKey: string, pin: string) {
     return null;
   });
   if (!uid) throw new RequestError(401, "Revisá tu PIN o pedí ayuda en recepción.");
-  if (!(await gymCollection(gymId, "users").doc(uid).get()).exists) {
+  const profile = await gymCollection(gymId, "users").doc(uid).get();
+  if (!profile.exists || profile.get("archived") === true) {
     throw new RequestError(401, "Revisá tu PIN o pedí ayuda en recepción.");
   }
-  return { uid, token: await adminAuth().createCustomToken(uid, { member: true, gymId, qr: true }) };
+  return { uid, token: await adminAuth().createCustomToken(uid, { role: "client", member: true, gymId, qr: true }) };
 }
