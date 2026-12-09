@@ -6,6 +6,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { type StaffRole } from "@/lib/access";
 import { errorMessage } from "@/lib/api";
 import { ExerciseCatalogPanel } from "./exercise-catalog-panel";
+import { ExerciseMediaPicker } from "./exercise-media-picker";
 import { DashboardDialog } from "./dashboard-fields";
 import type { AdminData, CatalogExercise } from "@/lib/models";
 import { Login } from "./login";
@@ -16,6 +17,7 @@ import { RoutineWorkspace } from "./routine-workspace";
 import { MembersPanel } from "./members-panel";
 import { StaffGym, useStaffApi } from "./staff-access";
 import { Metrics } from "./staff-metrics";
+import { DeveloperMemberPreview } from "./developer-member-preview";
 import { Loading, Notice, Shell, useSession } from "./shared";
 
 export function AdminScreen() {
@@ -27,14 +29,26 @@ export function AdminScreen() {
 
 function StaffPanel({ role, initialGym }: { role: StaffRole; initialGym: string }) {
   const [selectedGym, setSelectedGym] = useState<string>();
+  const [perspective, setPerspective] = useState<StaffRole | "member">("dev");
   const gymId = role === "dev" ? selectedGym : initialGym;
   const area = role === "dev" ? "Desarrollo" : role === "admin" ? "Administración" : "Moderación";
+  const localDeveloperPreview = role === "dev" && process.env.NODE_ENV === "development" && Boolean(gymId);
+  const panelRole: StaffRole = role === "dev" && perspective !== "member" ? perspective : role;
   return <Shell area={area}>
     {role === "dev" && (gymId
       ? <button className="button button-secondary dev-back" type="button" onClick={() => setSelectedGym(undefined)}>Volver a gimnasios</button>
       : <DevConsole openGym={setSelectedGym} />)}
     {gymId && <StaffGym.Provider key={gymId} value={gymId}>
-      <AdminPanel role={role} />
+      {localDeveloperPreview && <div className="developer-preview-bar">
+        <div><strong>Control de perspectiva local</strong><small>Solo cambia la vista; la sesión mantiene los permisos reales de Desarrollo.</small></div>
+        <label>Ver como<select value={perspective} onChange={(event) => setPerspective(event.target.value as StaffRole | "member")}>
+          <option value="dev">Desarrollo</option><option value="admin">Administrador</option>
+          <option value="instructor">Instructor</option><option value="member">Socio</option>
+        </select></label>
+      </div>}
+      {localDeveloperPreview && perspective === "member"
+        ? <DeveloperMemberPreview key={gymId} />
+        : <AdminPanel key={panelRole} role={panelRole} />}
     </StaffGym.Provider>}
   </Shell>;
 }
@@ -52,6 +66,7 @@ type Tab = typeof tabs[number]["id"];
 
 function AdminPanel({ role }: { role: StaffRole }) {
   const [tab, setTab] = useState<Tab>(role === "instructor" ? "desk" : "metrics");
+  const [routineTarget, setRoutineTarget] = useState<string>();
   const api = useStaffApi();
   const feed = useDesk();
   const [data, setData] = useState<AdminData>();
@@ -74,7 +89,7 @@ function AdminPanel({ role }: { role: StaffRole }) {
       <div className="hero-icon"><UsersRound size={52} strokeWidth={1.25} aria-hidden /></div>
     </section>
     <nav className="admin-tabs" aria-label="Secciones de administración">
-      {tabs.filter(({ id }) => (id !== "entry" || role === "dev") && (id !== "metrics" || role !== "instructor")).map(({ id, label, icon: Icon }) => <button type="button" key={id} aria-pressed={id === tab} onClick={() => setTab(id)}>
+      {tabs.filter(({ id }) => (id !== "entry" || role === "dev") && (id !== "metrics" || role !== "instructor")).map(({ id, label, icon: Icon }) => <button className={`admin-tab admin-tab-${id}`} type="button" key={id} aria-pressed={id === tab} onClick={() => setTab(id)}>
         <Icon size={19} aria-hidden /> {label}{id === "desk" && feed.overflow > 0 && <small>+{feed.overflow}</small>}
       </button>)}
     </nav>
@@ -85,9 +100,11 @@ function AdminPanel({ role }: { role: StaffRole }) {
       : !data ? <Loading /> : <>
         {tab === "desk" && <DeskPanel feed={feed} members={data.users} refreshMembers={refresh} canManageLinks={role !== "instructor"} />}
         {tab === "metrics" && <Metrics data={data} refresh={refresh} canManageReviews={role === "dev"} openMembers={() => setTab("members")} />}
-        {tab === "members" && <MembersPanel role={role} data={data} refresh={refresh} onEnrollmentChanged={() => void feed.refresh()} />}
+        {tab === "members" && <MembersPanel role={role} data={data} refresh={refresh} onEnrollmentChanged={() => void feed.refresh()}
+          onAssignRoutine={(uid) => { setRoutineTarget(uid); setTab("routines"); }} />}
         {tab === "exercises" && <Exercises role={role} data={data} refresh={refresh} />}
-        {tab === "routines" && <Routines data={data} refresh={refresh} />}
+        {tab === "routines" && <Routines data={data} refresh={refresh} initialTargetId={routineTarget}
+          onInitialTargetHandled={() => setRoutineTarget(undefined)} />}
         {tab === "entry" && role === "dev" && data.checkInUrl && <GymQr gym={data.gym.name} url={data.checkInUrl}
           onRotate={(url) => setData((previous) => previous && { ...previous, checkInUrl: url })} />}
       </>}
@@ -112,22 +129,35 @@ function ExerciseEditOptions({ role, exercise, refresh, onSaved }: {
 }) {
   const api = useStaffApi();
   const [editing, setEditing] = useState(!exercise);
-  const [scope, setScope] = useState<"gym" | "global">("gym");
+  const defaultGlobal = role === "dev" && (exercise?.scope === "global" || exercise?.id.startsWith("base-"));
+  const [scope, setScope] = useState<"gym" | "global">(defaultGlobal ? "global" : "gym");
   const [general, setGeneral] = useState<CatalogExercise[]>();
   const [error, setError] = useState("");
   const target = scope === "gym" ? exercise : general?.find(({ id }) => id === exercise?.id);
 
+  async function loadGlobalCatalog() {
+    setGeneral(undefined);
+    setError("");
+    try {
+      setGeneral(await api<CatalogExercise[]>("exercise-global-catalog"));
+    } catch (reason) { setError(errorMessage(reason)); }
+  }
+
+  async function refreshGlobalCatalog() {
+    await refresh();
+    await loadGlobalCatalog();
+  }
+
   async function pick(next: "gym" | "global") {
     setScope(next);
     setError("");
-    if (next === "global" && exercise) {
-      setGeneral(undefined);
-      try { setGeneral(await api<CatalogExercise[]>("exercise-global-catalog")); }
-      catch (reason) { setError(errorMessage(reason)); }
-    }
+    if (next === "global" && exercise) await loadGlobalCatalog();
   }
 
-  if (!editing) return <button className="button button-secondary" type="button" onClick={() => setEditing(true)}>Editar ejercicio</button>;
+  if (!editing) return <button className="button button-secondary" type="button" onClick={() => {
+    setEditing(true);
+    if (defaultGlobal) void loadGlobalCatalog();
+  }}>Editar ejercicio</button>;
   return <div className="editor">
     {role === "dev" && <label>Guardar cambios en<select value={scope} onChange={(event) => void pick(event.target.value === "global" ? "global" : "gym")}>
       <option value="gym">Este gimnasio</option><option value="global">Catálogo general</option>
@@ -135,9 +165,13 @@ function ExerciseEditOptions({ role, exercise, refresh, onSaved }: {
     {error && <Notice>{error}</Notice>}
     {exercise && scope === "global" && !general && !error && <Loading />}
     {exercise && scope === "global" && general && !target && <p className="muted">Este ejercicio pertenece al gimnasio.</p>}
-    {(!exercise || target) && <ExerciseEditor key={scope} exercise={target} scope={scope} refresh={refresh}
-      canDelete={role === "dev" && Boolean(target?.createdBy) && (scope === "global" || target?.scope === "gym")}
-      onSaved={() => { setEditing(false); onSaved?.(); }} />}
+    {(!exercise || target) && <div className="editor">
+      {role === "dev" && scope === "global" && target && general &&
+        <ExerciseMediaPicker exercise={target} api={api} refresh={refreshGlobalCatalog} />}
+      <ExerciseEditor key={scope} exercise={target} scope={scope} refresh={refresh}
+        canDelete={role === "dev" && Boolean(target?.createdBy) && (scope === "global" || target?.scope === "gym")}
+        onSaved={() => { setEditing(false); onSaved?.(); }} />
+    </div>}
   </div>;
 }
 
@@ -209,9 +243,12 @@ function ExerciseEditor({ exercise, scope, refresh, onSaved, canDelete }: {
   </form>;
 }
 
-function Routines({ data, refresh }: { data: AdminData; refresh: () => Promise<void> }) {
+function Routines({ data, refresh, initialTargetId, onInitialTargetHandled }: {
+  data: AdminData; refresh: () => Promise<void>; initialTargetId?: string; onInitialTargetHandled: () => void;
+}) {
   const api = useStaffApi();
-  return <RoutineWorkspace api={api} data={data} refresh={refresh} />;
+  return <RoutineWorkspace api={api} data={data} refresh={refresh} initialTargetId={initialTargetId}
+    onInitialTargetHandled={onInitialTargetHandled} />;
 }
 
 function GymQr({ gym, url, onRotate }: { gym: string; url: string; onRotate: (url: string) => void }) {

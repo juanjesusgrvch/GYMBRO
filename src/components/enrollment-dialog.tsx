@@ -40,21 +40,21 @@ export function useEnrollmentDialog() {
 }
 
 export function EnrollmentDialog({ ticket, plans, dismiss, onFailed, onClosed }: {
-  ticket: Ticket; plans: TrainingPlan[]; dismiss: () => void; onFailed: () => void; onClosed: (pin: string) => void;
+  ticket: Ticket; plans: TrainingPlan[]; dismiss: () => void; onFailed: () => void; onClosed: (pin: string, homeCode: string) => void;
 }) {
   return <DashboardDialog title="Agregar inscripción" close={dismiss}>
     <TicketForm key={ticket.id} id={ticket.id} draft={ticket.draft} plans={plans} onFailed={onFailed} onClosed={onClosed} />
   </DashboardDialog>;
 }
 
-export function EnrollmentConfirmation({ pin, hide }: { pin: string; hide: () => void }) {
-  return <Notice kind="success">Inscripción guardada. PIN <strong>{pin}</strong>
+export function EnrollmentConfirmation({ pin, homeCode, hide }: { pin: string; homeCode: string; hide: () => void }) {
+  return <Notice kind="success">Inscripción guardada. Código personal <strong>{homeCode}</strong> · PIN <strong>{pin}</strong>
     <button type="button" className="button button-quiet" onClick={hide}>Ocultar PIN</button>
   </Notice>;
 }
 
 function TicketForm({ id, draft, plans, onClosed, onFailed }: {
-  id: string; draft?: EnrollmentDraft; plans: TrainingPlan[]; onClosed: (pin: string) => void; onFailed: () => void;
+  id: string; draft?: EnrollmentDraft; plans: TrainingPlan[]; onClosed: (pin: string, homeCode: string) => void; onFailed: () => void;
 }) {
   const api = useStaffApi();
   const [pin, setPin] = useState(draft?.pin ?? "");
@@ -87,8 +87,8 @@ function TicketForm({ id, draft, plans, onClosed, onFailed }: {
     setBusy("close");
     setError("");
     try {
-      await api("enroll-close", { ticketId: id, draft: payload });
-      onClosed(pin);
+      const result = await api<{ homeCode: string }>("enroll-close", { ticketId: id, draft: payload });
+      onClosed(pin, result.homeCode);
     } catch (reason) {
       setError(errorMessage(reason));
       onFailed();

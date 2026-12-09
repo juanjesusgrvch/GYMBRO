@@ -1,6 +1,8 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
+import { Timestamp } from "firebase-admin/firestore";
 import sharp from "sharp";
 import { hostedGymproOrigin, maxReviewBackgroundBytes, reviewPath, type ReviewSettings } from "@/lib/reviews";
+import type { NegativeReviewPage } from "@/lib/models";
 import { RequestError } from "./errors";
 import { db, storageBucket } from "./firebase";
 import { gymCollection } from "./gyms";
@@ -80,6 +82,42 @@ export async function saveReview(gymId: string, { name, mapsUrl, background }: R
       console.warn("No se pudo limpiar un fondo de reseñas reemplazado.", error);
     });
   }
+}
+
+export async function submitNegativeReview(gymId: string, rating: number, comment: string, fingerprint: string) {
+  const now = Date.now();
+  const bucket = Math.floor(now / 3_600_000);
+  const key = createHash("sha256").update(`${gymId}:${bucket}:${fingerprint}`).digest("hex");
+  const limits = gymCollection(gymId, "reviewFeedbackLimits");
+  const limitRef = limits.doc(key);
+  const feedbackRef = gymCollection(gymId, "reviewFeedback").doc();
+  await db().runTransaction(async (tx) => {
+    const [settings, currentLimit] = await tx.getAll(reviewRef(gymId), limitRef);
+    if (!settings.exists) throw new RequestError(404, "No encontramos esta pÃ¡gina de reseÃ±as.");
+    const count = Number(currentLimit.get("count") ?? 0);
+    const maximum = process.env.NODE_ENV === "development" ? 20 : 3;
+    if (count >= maximum) throw new RequestError(429, "Ya recibimos varios comentarios desde este dispositivo. VolvÃ© a intentar mÃ¡s tarde.");
+    tx.create(feedbackRef, { rating, comment, createdAt: Timestamp.fromMillis(now) });
+    tx.set(limitRef, { count: count + 1, expiresAt: Timestamp.fromMillis((bucket + 48) * 3_600_000) });
+  });
+  return { submitted: true };
+}
+
+export async function listNegativeReviews(gymId: string, cursor?: string): Promise<NegativeReviewPage> {
+  const collection = gymCollection(gymId, "reviewFeedback");
+  let query = collection.orderBy("createdAt", "desc");
+  if (cursor) {
+    const snapshot = await collection.doc(cursor).get();
+    if (!snapshot.exists) throw new RequestError(400, "La pÃ¡gina de reseÃ±as cambiÃ³. ActualizÃ¡ e intentÃ¡ otra vez.");
+    query = query.startAfter(snapshot);
+  }
+  const snapshot = await query.limit(21).get();
+  const hasNext = snapshot.docs.length > 20;
+  const rows = snapshot.docs.slice(0, 20).map((doc) => {
+    const createdAt = doc.get("createdAt") as Timestamp;
+    return { id: doc.id, rating: Number(doc.get("rating")), comment: String(doc.get("comment")), createdAt: createdAt.toDate().toISOString() };
+  });
+  return { rows, nextCursor: hasNext ? rows.at(-1)?.id ?? null : null };
 }
 
 export async function reviewBackground(base64: string) {

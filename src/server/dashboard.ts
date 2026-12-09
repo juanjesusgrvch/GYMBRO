@@ -7,6 +7,7 @@ import { gymCollection } from "./gyms";
 import { db } from "./firebase";
 import { revealPin } from "./pin-vault";
 import { activePinOwner, legacyPinOwner, pinAssignment, pinKey } from "./pins";
+import { ensureMemberHomeCode } from "./members";
 
 const pageSize = 15;
 const localMidnight = (date: DateOnly) => new Date(`${date}T00:00:00-03:00`);
@@ -148,26 +149,16 @@ export async function dashboardRoster(gymId: string, filters: MemberRosterQuery)
   return { page, pageCount, total, rows };
 }
 
-async function accessibleMember(gymId: string, uid: string, role?: StaffRole) {
-  const refs = [gymCollection(gymId, "users").doc(uid).get()];
-  if (role === "instructor") refs.push(gymCollection(gymId, "attendanceLogs").doc(`${uid}_${gymDate()}`).get());
-  const [profile, visit] = await Promise.all(refs);
-  if (typeof profile.get("loginId") !== "string" || profile.get("archived") === true || (visit && !visit.exists)) {
-    throw new RequestError(403, "Este socio no está disponible para tu rol.");
-  }
-  return profile.data() as User;
+async function accessibleMember(gymId: string, uid: string) {
+  return ensureMemberHomeCode(uid, gymId);
 }
 
-export async function dashboardMember(gymId: string, uid: string, role: StaffRole, page: number): Promise<MemberDetail> {
+export async function dashboardMember(gymId: string, uid: string, page: number): Promise<MemberDetail> {
   const user = await accessibleMember(gymId, uid);
   const member = { id: uid, name: user.name, age: age(user), birthYear: user.birthYear,
-    gender: gender(user.gender), paymentExpiryDate: user.paymentExpiryDate ?? null };
+    gender: gender(user.gender), paymentExpiryDate: user.paymentExpiryDate ?? null, homeCode: user.homeCode };
   const docs = await gymCollection(gymId, "routines").where("userId", "==", uid).get();
   const routines = docs.docs.map((doc) => doc.data() as Routine).sort((a, b) => a.routineName.localeCompare(b.routineName, "es"));
-  if (role === "instructor") {
-    const visit = await gymCollection(gymId, "attendanceLogs").doc(`${uid}_${gymDate()}`).get();
-    return { member, routines, canRevealPin: visit.exists };
-  }
   const offset = page * pageSize;
   const [attendance, paid] = await Promise.all([
     gymCollection(gymId, "attendanceLogs").where("userId", "==", uid).orderBy("date", "desc").offset(offset).limit(pageSize + 1).get(),
@@ -180,8 +171,8 @@ export async function dashboardMember(gymId: string, uid: string, role: StaffRol
   } };
 }
 
-export async function dashboardPin(gymId: string, uid: string, role: StaffRole) {
-  const profile = await accessibleMember(gymId, uid, role);
+export async function dashboardPin(gymId: string, uid: string) {
+  const profile = await accessibleMember(gymId, uid);
   const credential = await gymCollection(gymId, "memberCredentials").doc(profile.loginId).get();
   const encrypted = credential.get("sealedPin");
   return { pin: typeof encrypted === "string" && credential.get("uid") === uid ? revealPin(encrypted, gymId, uid) : null };

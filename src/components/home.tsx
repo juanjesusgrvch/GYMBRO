@@ -102,6 +102,7 @@ function MemberHome({ sessionId, uid, gymId, mode }: { sessionId: string; uid: s
   }
 
   const [data, setData] = useState<HomeData>();
+  const [showDuesToast, setShowDuesToast] = useState(true);
   const [tab, setTab] = useState<"routines" | "exercises">("routines");
   const [error, setError] = useState("");
   const [attempt, retry] = useState(0);
@@ -160,18 +161,29 @@ function MemberHome({ sessionId, uid, gymId, mode }: { sessionId: string; uid: s
           </div>
           <div className="hero-icon"><Dumbbell size={58} strokeWidth={1.25} aria-hidden /></div>
         </section>
+        {showDuesToast && data.user.paymentExpiryDate && <aside className="member-dues-toast" role="status">
+          <CalendarDays size={18} aria-hidden />
+          <span>{(() => {
+            const expiryDay = Date.parse(`${data.user.paymentExpiryDate}T00:00:00Z`);
+            const today = Date.parse(`${data.today}T00:00:00Z`);
+            const remaining = Math.round((expiryDay - today) / 86_400_000);
+            if (remaining > 1) return `Te quedan ${remaining} días de cuota.`;
+            if (remaining === 1) return "Te queda 1 día de cuota.";
+            if (remaining === 0) return "Tu cuota vence hoy.";
+            return `Tu cuota está vencida hace ${Math.abs(remaining)} ${Math.abs(remaining) === 1 ? "día" : "días"}.`;
+          })()}</span>
+          <button type="button" className="member-dues-toast-close" aria-label="Cerrar aviso" onClick={() => setShowDuesToast(false)}>×</button>
+        </aside>}
         <div className="tile member-dues"><CalendarDays size={21} aria-hidden /><div>
           <strong>{data.membershipStatus === "expired" ? "Cuota vencida" : data.membershipStatus === "unregistered" ? "Sin cuota registrada" : "Cuota activa"}</strong>
           <span>{data.user.paymentExpiryDate
             ? `${data.membershipStatus === "expired" ? "Venció el" : "Próximo vencimiento"} ${formatDate(data.user.paymentExpiryDate)}`
             : "Consultá en Recepción"}</span>
         </div></div>
-        <details className="admin-panel"><summary>Mi perfil y acceso</summary>
-        <MemberProfile user={data.user} />
-        </details>
         <nav className="admin-tabs" aria-label="Mi entrenamiento">
           <button type="button" aria-pressed={tab === "routines"} onClick={() => setTab("routines")}><ClipboardList size={19} /> Rutinas</button>
           <button type="button" aria-pressed={tab === "exercises"} onClick={() => setTab("exercises")}><Dumbbell size={19} /> Ejercicios</button>
+          <MemberProfile api={request} />
         </nav>
         {tab === "routines" ? <RoutineWorkspace api={request} memberId={uid} data={{ ...data, users: [] }}
           refresh={async () => setData(await request<HomeData>("home"))} /> : <ExerciseCatalogPanel api={request} memberId={uid} exercises={data.exercises} />}

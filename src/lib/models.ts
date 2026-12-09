@@ -16,6 +16,7 @@ export interface UserIdentity {
 export interface User extends UserIdentity {
   personId: string;
   loginId: string;
+  homeCode?: string;
   name: string;
   gender: string | null;
   age: number;
@@ -30,6 +31,9 @@ export interface ExerciseVariant {
   variantId: string;
   variantName: string;
   implement?: string;
+  mediaType?: "gif" | "image";
+  mediaReferenceId?: string;
+  iconUrl?: string | null;
   primaryMuscle?: string;
   secondaryMuscles?: string[];
   categories?: string[];
@@ -37,6 +41,7 @@ export interface ExerciseVariant {
 
 export interface Exercise {
   id: string;
+  mediaReferenceId?: string;
   name: string;
   muscleGroup: string;
   variants: string[];
@@ -49,13 +54,25 @@ export interface Exercise {
 export interface CatalogExercise {
   id: string;
   scope?: "gym" | "global";
+  mediaReferenceId?: string;
   name: string;
   muscleGroup: string;
   techniqueRecommendation: string;
+  iconUrl?: string | null;
   variants: ExerciseVariant[];
   createdBy?: string;
   secondaryMuscles?: string[];
   categories?: string[];
+}
+
+export interface ExerciseMediaReference {
+  id: string;
+  name: string;
+  muscleGroup: string;
+  iconUrl?: string | null;
+  mediaType?: "gif" | "image";
+  categories: string[];
+  variants: ExerciseVariant[];
 }
 
 export interface RoutineExercise {
@@ -287,7 +304,7 @@ export interface MemberRosterPage {
 }
 
 export interface MemberDetail {
-  member: Pick<User, "id" | "name" | "paymentExpiryDate"> & Partial<Pick<User, "age" | "birthYear" | "gender">>;
+  member: Pick<User, "id" | "name" | "paymentExpiryDate"> & Partial<Pick<User, "age" | "birthYear" | "gender" | "homeCode">>;
   routines: Routine[];
   canRevealPin: boolean;
   history?: { visits: string[]; payments: CollectionEntry[]; next: number | null };
@@ -296,4 +313,16 @@ export interface MemberDetail {
 export interface GymMetrics {
   total: number;
   ages: { from: number; to: number | null; m: number; f: number }[];
+}
+
+export interface NegativeReview {
+  id: string;
+  rating: number;
+  comment: string;
+  createdAt: string;
+}
+
+export interface NegativeReviewPage {
+  rows: NegativeReview[];
+  nextCursor: string | null;
 }

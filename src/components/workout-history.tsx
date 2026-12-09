@@ -1,5 +1,6 @@
 "use client";
 
+import { ClipboardPlus, RefreshCw } from "lucide-react";
 import { useEffect, useState } from "react";
 import { errorMessage, type api as request } from "@/lib/api";
 import type { AdminData, WorkoutHistoryPage } from "@/lib/models";
@@ -34,17 +35,27 @@ export function useWorkoutHistory(api: typeof request, uid: string, staff: boole
   return { result, error };
 }
 
-export function RoutineHistory({ api, memberId, users, revision }: {
-  api: typeof request; memberId?: string; users: AdminData["users"]; revision: number;
+export function RoutineHistory({ api, memberId, staffUid, users, revision, onAssignRoutine }: {
+  api: typeof request; memberId?: string; staffUid?: string; users: AdminData["users"]; revision: number; onAssignRoutine?: () => void;
 }) {
-  const [uid, setUid] = useState(memberId ?? "");
+  const [selectedUid, setSelectedUid] = useState("");
+  const uid = staffUid ?? memberId ?? selectedUid;
+  const staff = Boolean(staffUid || !memberId);
   const [page, setPage] = useState(1);
   const [record, setRecord] = useState("");
   const [refresh, setRefresh] = useState(0);
-  const { result, error } = useWorkoutHistory(api, uid, !memberId, page, revision + refresh);
+  const { result, error } = useWorkoutHistory(api, uid, staff, page, revision + refresh);
   return <section className="admin-panel editor">
-    <h2>Registro de entrenamientos</h2>
-    {!memberId && <RoutineMemberPicker api={api} users={users} value={uid} onChange={(id) => { setUid(id); setPage(1); }} />}
+    <div className="desk-heading workout-history-heading"><h2>Registro de entrenamientos</h2><div className="workout-history-actions">
+      {onAssignRoutine && <button className="button button-quiet workout-history-refresh" type="button" title="Asignar rutina a este socio"
+        aria-label="Asignar rutina a este socio" onClick={onAssignRoutine}><ClipboardPlus size={17} aria-hidden /></button>}
+      <button className="button button-quiet workout-history-refresh" type="button" title="Actualizar registro"
+        aria-label="Actualizar registro de entrenamientos" onClick={() => setRefresh((value) => value + 1)}>
+        <RefreshCw size={16} aria-hidden />
+      </button>
+      </div>
+    </div>
+    {!memberId && !staffUid && <RoutineMemberPicker api={api} users={users} value={uid} onChange={(id) => { setSelectedUid(id); setPage(1); }} />}
     {error && <Notice>{error}</Notice>}
     {uid && !result && !error && <Loading />}
     {result && (result.rows.length ? <>
@@ -54,7 +65,7 @@ export function RoutineHistory({ api, memberId, users, revision }: {
       </li>)}</ul>
       <Pager page={result.page} pageCount={result.pageCount} change={setPage} />
     </> : <p className="muted">Todavía no hay entrenamientos guardados.</p>)}
-    {record && <WorkoutRecordDialog key={record} api={api} record={record} staffUid={memberId ? undefined : uid}
+    {record && <WorkoutRecordDialog key={record} api={api} record={record} staffUid={staff ? uid : undefined}
       close={() => setRecord("")} saved={() => setRefresh((value) => value + 1)} />}
   </section>;
 }

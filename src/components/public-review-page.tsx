@@ -9,13 +9,13 @@ export const reviewPageMetadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-export function PublicReviewPage({ review }: { review: Omit<ReviewSettings, "pageUrl"> }) {
+export function PublicReviewPage({ gymId, review }: { gymId: string; review: Omit<ReviewSettings, "pageUrl"> }) {
   return <main className="review-page">
     {review.backgroundUrl && <img className="review-photo" src={review.backgroundUrl} alt="" fetchPriority="high" />}
     <header className="review-header">
       <h1>{reviewHeading}</h1>
       <h2>{review.name}</h2>
     </header>
-    <ReviewStars mapsUrl={review.mapsUrl} />
+    <ReviewStars gymId={gymId} mapsUrl={review.mapsUrl} />
   </main>;
 }

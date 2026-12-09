@@ -10,7 +10,8 @@ import { gymLinks } from "./gym-links";
 import { legacyPinInUse, pinAssignment, pinDigest, pinKey, pinRef } from "./pins";
 import { signInFeed } from "./enrollment";
 import { listExercises } from "./exercises";
-import { sealPin } from "./pin-vault";
+import { revealPin, sealPin } from "./pin-vault";
+import { generateHomeCode, HomeCodeCollisionError, reserveHomeCode, validHomeCode } from "./home-codes";
 
 type MemberInput = Pick<User, "loginId"> & Partial<Pick<User, "name" | "gender" | "age" | "birthYear" | "currentWeight" | "service" | "promotion">> & {
   id?: string;
@@ -18,7 +19,7 @@ type MemberInput = Pick<User, "loginId"> & Partial<Pick<User, "name" | "gender" 
 };
 
 export async function saveMember({ id, pin, ...profile }: MemberInput, gymId = defaultGymId) {
-  if (pin !== undefined && !/^\d{4}$/.test(pin)) throw new RequestError(400, "El PIN debe tener cuatro dígitos.");
+  if (pin !== undefined && !/^\d{4,12}$/.test(pin)) throw new RequestError(400, "El PIN debe tener entre 4 y 12 dígitos.");
   const memberId = id ?? randomUUID();
   const store = db();
   const member = gymCollection(gymId, "users").doc(memberId);
@@ -26,48 +27,87 @@ export async function saveMember({ id, pin, ...profile }: MemberInput, gymId = d
   const salt = pin ? randomBytes(16).toString("hex") : null;
   const hash = salt && pin ? (await pinDigest(pin, salt)).toString("hex") : null;
   const sealedPin = pin ? sealPin(pin, gymId, memberId) : null;
-  const key = pin?.length === 4 ? pinKey(pin) : null;
+  const key = pin ? pinKey(pin) : null;
   const usedByLegacy = pin !== undefined && await legacyPinInUse(gymId, pin, memberId);
 
-  await store.runTransaction(async (tx) => {
-    const [current, credential] = await tx.getAll(member, login);
-    if (id && (!current.exists || current.get("archived") === true)) throw new RequestError(404, "Socio inexistente.");
-    if (current.exists && current.get("loginId") !== profile.loginId) {
-      throw new RequestError(400, "El identificador de un socio existente es fijo.");
+  for (let attempt = 0; attempt < 20; attempt++) {
+    const candidate = generateHomeCode();
+    try {
+      return await store.runTransaction(async (tx) => {
+        const [current, credential] = await tx.getAll(member, login);
+        if (id && (!current.exists || current.get("archived") === true)) throw new RequestError(404, "Socio inexistente.");
+        if (current.exists && current.get("loginId") !== profile.loginId) {
+          throw new RequestError(400, "El identificador de un socio existente es fijo.");
+        }
+        if (credential.exists && credential.get("uid") !== memberId) {
+          throw new RequestError(409, "Ese identificador ya está en uso.");
+        }
+        if (!current.exists && !credential.exists && !hash) throw new RequestError(400, "Ingresá un PIN para el socio.");
+        const previousKey = credential.get("pinKey") as string | undefined;
+        const occupied = key ? await pinAssignment(gymId, key, tx) : null;
+        const reservedUntil = (occupied?.get("reservedUntil") as Timestamp | undefined)?.toMillis() ?? 0;
+        if (usedByLegacy || (occupied?.get("uid") && occupied.get("uid") !== memberId) || reservedUntil > Date.now()) {
+          throw new RequestError(409, "Ese PIN ya está ocupado en este gimnasio.");
+        }
+        const prior = key && previousKey && previousKey !== key ? await pinAssignment(gymId, previousKey, tx) : null;
+        const storedCode = current.get("homeCode");
+        const hasCode = typeof storedCode === "string" && validHomeCode(storedCode);
+        const homeCode = hasCode ? storedCode : candidate;
+        if (!hasCode) await reserveHomeCode(tx, homeCode, memberId, gymId);
+        const personId = current.get("personId") as string | undefined ?? memberId;
+        tx.set(member, { ...profile, id: memberId, personId, role: "client", gymId, homeCode,
+          paymentExpiryDate: current.get("paymentExpiryDate") ?? null }, { merge: true });
+        if (gymId !== defaultGymId) {
+          tx.set(store.collection("users").doc(memberId), { id: memberId, personId, role: "client", gymId }, { merge: true });
+        }
+        if (key) {
+          const assigned = pinRef(gymId, key);
+          if (prior?.get("uid") === memberId && prior.get("gymId") === gymId) tx.update(prior.ref, { active: false });
+          if (occupied?.get("uid") === memberId && occupied.ref.path !== assigned.path) tx.update(occupied.ref, { active: false });
+          tx.set(assigned, { uid: memberId, gymId, active: true });
+          tx.set(login, { uid: memberId, salt, hash, pinKey: key, sealedPin });
+        }
+        return { id: memberId, homeCode };
+      });
+    } catch (error) {
+      if (error instanceof HomeCodeCollisionError) continue;
+      throw error;
     }
-    if (credential.exists && credential.get("uid") !== memberId) {
-      throw new RequestError(409, "Ese identificador ya está en uso.");
-    }
-    if (!current.exists && !credential.exists && !hash) throw new RequestError(400, "Ingresá un PIN para el socio.");
-    const previousKey = credential.get("pinKey") as string | undefined;
-    const occupied = key ? await pinAssignment(gymId, key, tx) : null;
-    const reservedUntil = (occupied?.get("reservedUntil") as Timestamp | undefined)?.toMillis() ?? 0;
-    if (usedByLegacy || (occupied?.get("uid") && occupied.get("uid") !== memberId) || reservedUntil > Date.now()) {
-      throw new RequestError(409, "Ese PIN ya está ocupado en este gimnasio.");
-    }
-    const prior = key && previousKey && previousKey !== key ? await pinAssignment(gymId, previousKey, tx) : null;
-    const personId = current.get("personId") as string | undefined ?? memberId;
-    tx.set(member, { ...profile, id: memberId, personId, role: "client", gymId, paymentExpiryDate: current.get("paymentExpiryDate") ?? null }, { merge: true });
-    if (gymId !== defaultGymId) {
-      tx.set(store.collection("users").doc(memberId), { id: memberId, personId, role: "client", gymId }, { merge: true });
-    }
-    if (key) {
-      const assigned = pinRef(gymId, key);
-      if (prior?.get("uid") === memberId && prior.get("gymId") === gymId) tx.update(prior.ref, { active: false });
-      if (occupied?.get("uid") === memberId && occupied.ref.path !== assigned.path) tx.update(occupied.ref, { active: false });
-      tx.set(assigned, { uid: memberId, gymId, active: true });
-      tx.set(login, { uid: memberId, salt, hash, pinKey: key, sealedPin });
-    }
-  });
-  return { id: memberId };
+  }
+  throw new RequestError(409, "No pudimos asignar un código personal único. Volvé a intentar.");
 }
-
 export async function member(uid: string, gymId = defaultGymId): Promise<User> {
   const snapshot = await gymCollection(gymId, "users").doc(uid).get();
   if (typeof snapshot.get("loginId") !== "string" || snapshot.get("archived") === true) {
     throw new RequestError(403, "Esta cuenta no tiene un perfil de socio habilitado.");
   }
   return { ...snapshot.data(), personId: snapshot.get("personId") ?? uid, role: "client", gymId } as User;
+}
+
+export async function ensureMemberHomeCode(uid: string, gymId = defaultGymId) {
+  let profile = await member(uid, gymId);
+  if (!profile.homeCode) {
+    await saveMember({ id: uid, loginId: profile.loginId }, gymId);
+    profile = await member(uid, gymId);
+  }
+  return profile;
+}
+
+export async function memberAccount(uid: string, gymId = defaultGymId) {
+  const profile = await ensureMemberHomeCode(uid, gymId);
+  const credential = await gymCollection(gymId, "memberCredentials").doc(profile.loginId).get();
+  const encrypted = credential.get("sealedPin");
+  return {
+    name: profile.name,
+    homeCode: profile.homeCode,
+    pin: typeof encrypted === "string" && credential.get("uid") === uid ? revealPin(encrypted, gymId, uid) : null,
+  };
+}
+
+export async function saveMemberAccount(uid: string, gymId: string, name: string, pin: string) {
+  const profile = await member(uid, gymId);
+  await saveMember({ id: uid, loginId: profile.loginId, name, pin }, gymId);
+  return memberAccount(uid, gymId);
 }
 
 export async function archiveMember(gymId: string, uid: string) {

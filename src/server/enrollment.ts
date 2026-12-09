@@ -8,6 +8,7 @@ import { db } from "./firebase";
 import { gymCollection, requireGym } from "./gyms";
 import { legacyPinInUse, pinAssignment, pinDigest, pinKey, pinRef, randomPin } from "./pins";
 import { revealPin, sealPin } from "./pin-vault";
+import { generateHomeCode, HomeCodeCollisionError, reserveHomeCode } from "./home-codes";
 
 export function signInFeed(gymId: string) {
   return gymCollection(gymId, "desk").doc("sign-ins");
@@ -113,35 +114,48 @@ export async function closeTicket(gymId: string, ticketId: string, profile: { na
   const hash = (await pinDigest(pin, salt)).toString("hex");
   const existingLegacy = await legacyPinInUse(gymId, pin);
 
-  return store.runTransaction(async (tx) => {
-    const [pending, done] = await tx.getAll(ticket, completed);
-    const taken = await pinAssignment(gymId, key, tx);
-    if (done.exists) {
-      const id = done.get("uid") as string;
-      if (done.get("pinKey") === key && taken.get("uid") === id && taken.get("active") === true) return { id };
-      throw new RequestError(409, "La solicitud ya fue cerrada. Revisá el socio en el panel.");
+  for (let attempt = 0; attempt < 20; attempt++) {
+    const homeCode = generateHomeCode();
+    try {
+      return await store.runTransaction(async (tx) => {
+        const [pending, done] = await tx.getAll(ticket, completed);
+        const taken = await pinAssignment(gymId, key, tx);
+        if (done.exists) {
+          const doneUid = done.get("uid") as string;
+          if (done.get("pinKey") === key && taken.get("uid") === doneUid && taken.get("active") === true) {
+            return { id: doneUid, homeCode: done.get("homeCode") as string | undefined };
+          }
+          throw new RequestError(409, "La solicitud ya fue cerrada. Revisá el socio en el panel.");
+        }
+        if (!pending.exists) throw new RequestError(404, "La solicitud ya no está pendiente.");
+        const holdsPin = taken.get("ticketId") === ticketId && taken.get("gymId") === gymId;
+        const reserved = ((taken.get("reservedUntil") as Timestamp | undefined)?.toMillis() ?? 0) > Date.now();
+        if ((taken.get("uid") && taken.get("uid") !== uid) || (reserved && !holdsPin) || existingLegacy) {
+          throw new RequestError(409, "Ese PIN ya está ocupado en este gimnasio. Elegí otro o sorteá uno.");
+        }
+        const loginId = `socio-${uid.slice(0, 24)}`;
+        const credentials = gymCollection(gymId, "memberCredentials").doc(loginId);
+        const previousKey = pending.get("reservedPinKey") as string | undefined;
+        const previous = previousKey && previousKey !== key ? await pinAssignment(gymId, previousKey, tx) : null;
+        await reserveHomeCode(tx, homeCode, uid, gymId);
+        if (previous?.get("ticketId") === ticketId && previous?.get("gymId") === gymId && !previous?.get("uid")) tx.delete(previous.ref);
+        const enrolled: User = { ...details, id: uid, personId: uid, loginId, role: "client", gymId, homeCode,
+          currentWeight: null, paymentExpiryDate: expiry };
+        tx.create(user, { ...enrolled, lastPlanId: payment.plan.id });
+        if (gymId !== defaultGymId) {
+          tx.set(store.collection("users").doc(uid), { id: uid, personId: enrolled.personId, role: "client", gymId }, { merge: true });
+        }
+        tx.create(initialPayment, { ...payment, paidOn, days: payment.plan.days, userId: uid, date, recordedAt: Timestamp.fromDate(now), paymentExpiryDate: expiry });
+        tx.set(credentials, { uid, salt, hash, pinKey: key, sealedPin: sealPin(pin, gymId, uid) });
+        tx.set(assigned, { uid, gymId, active: true });
+        tx.create(completed, { uid, pinKey: key, homeCode, closedAt: date });
+        tx.delete(ticket);
+        return { id: uid, homeCode };
+      });
+    } catch (error) {
+      if (error instanceof HomeCodeCollisionError) continue;
+      throw error;
     }
-    if (!pending.exists) throw new RequestError(404, "La solicitud ya no está pendiente.");
-    const holdsPin = taken.get("ticketId") === ticketId && taken.get("gymId") === gymId;
-    const reserved = ((taken.get("reservedUntil") as Timestamp | undefined)?.toMillis() ?? 0) > Date.now();
-    if ((taken.get("uid") && taken.get("uid") !== uid) || (reserved && !holdsPin) || existingLegacy) {
-      throw new RequestError(409, "Ese PIN ya está ocupado en este gimnasio. Elegí otro o sorteá uno.");
-    }
-    const loginId = `socio-${uid.slice(0, 24)}`;
-    const credentials = gymCollection(gymId, "memberCredentials").doc(loginId);
-    const previousKey = pending.get("reservedPinKey") as string | undefined;
-    const previous = previousKey && previousKey !== key ? await pinAssignment(gymId, previousKey, tx) : null;
-    if (previous?.get("ticketId") === ticketId && previous?.get("gymId") === gymId && !previous?.get("uid")) tx.delete(previous.ref);
-    const enrolled: User = { ...details, id: uid, personId: uid, loginId, role: "client", gymId, currentWeight: null, paymentExpiryDate: expiry };
-    tx.create(user, { ...enrolled, lastPlanId: payment.plan.id });
-    if (gymId !== defaultGymId) {
-      tx.set(store.collection("users").doc(uid), { id: uid, personId: enrolled.personId, role: "client", gymId }, { merge: true });
-    }
-    tx.create(initialPayment, { ...payment, paidOn, days: payment.plan.days, userId: uid, date, recordedAt: Timestamp.fromDate(now), paymentExpiryDate: expiry });
-    tx.set(credentials, { uid, salt, hash, pinKey: key, sealedPin: sealPin(pin, gymId, uid) });
-    tx.set(assigned, { uid, gymId, active: true });
-    tx.create(completed, { uid, pinKey: key, closedAt: date });
-    tx.delete(ticket);
-    return { id: uid };
-  });
+  }
+  throw new RequestError(409, "No pudimos asignar un código personal único. Volvé a intentar.");
 }

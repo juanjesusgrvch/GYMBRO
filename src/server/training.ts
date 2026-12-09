@@ -112,12 +112,12 @@ export async function workoutHistory(uid: string, gymId: string, page: number, e
 
 export async function saveWorkoutRecord(uid: string, { workoutId, rows, revision, saveKey }: {
   workoutId: string; rows: RecordedSet[]; revision: number; saveKey: string;
-}, gymId: string, staff: boolean) {
+}, gymId: string, _staff: boolean) {
   const ref = gymCollection(gymId, "workoutLogs").doc(workoutId);
   return db().runTransaction(async (tx) => {
     const doc = await tx.get(ref);
     const log = doc.data() as StoredWorkout | undefined;
-    if (!log || log.userId !== uid || (staff && !log.finished)) throw new RequestError(404, "Entrenamiento inexistente.");
+    if (!log || log.userId !== uid) throw new RequestError(404, "Entrenamiento inexistente.");
     if (log.lastSaveKey === saveKey) return serializeWorkout(log);
     if ((log.revision ?? 0) !== revision) throw new RequestError(409, "El registro cambió. Cerralo y volvé a abrirlo para ver los cambios.");
     const active = activeWorkout(uid, log.routineId, gymId);

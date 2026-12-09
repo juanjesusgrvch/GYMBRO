@@ -1,17 +1,19 @@
 "use client";
 
-import { ChevronRight } from "lucide-react";
+import { ChevronRight, Image as ImageIcon } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { type api as request } from "@/lib/api";
 import { searchExercises, variantLabel } from "@/lib/exercise-search";
 import type { AdminData, CatalogExercise, ExerciseVariant, WorkoutRecordRow } from "@/lib/models";
 import { DashboardDialog, localDate } from "./dashboard-fields";
+import { ExerciseMediaImage } from "./exercise-media-image";
 import { ExerciseSearch } from "./routine-editor";
 import { ExerciseOptions } from "./exercise-options";
 import { RoutineMemberPicker } from "./routine-pickers";
 import { Loading, Notice } from "./shared";
 import { Pager, useWorkoutHistory } from "./workout-history";
 import { setLabel, WorkoutRecordDialog } from "./workout-record";
+import { trainingTone } from "@/lib/training-tone";
 
 const facets = [
   { key: "muscle", label: "Músculo", values: (exercise: CatalogExercise, variant: ExerciseVariant) =>
@@ -70,7 +72,7 @@ export function ExerciseCatalogPanel({ api, exercises, users = [], memberId, act
   const pageCount = Math.max(1, Math.ceil(matches.length / 10));
   const current = Math.min(page, pageCount);
   const exercise = exercises.find(({ id }) => id === selected?.exerciseId);
-  return <section className="admin-panel editor">
+  return <section className="admin-panel editor module-accent-exercises">
     <div className="desk-heading"><h2>Ejercicios</h2>{actions}</div>
     <ExerciseSearch query={query} count={matches.length} onChange={(value) => { setQuery(value); setPage(1); }} />
     <div className="exercise-facets">
@@ -90,7 +92,7 @@ export function ExerciseCatalogPanel({ api, exercises, users = [], memberId, act
       onClick={() => { setFilters({}); setPage(1); }}>Limpiar filtros</button>}
     {matches.length ? <ul className="workout-record-list">
       {matches.slice((current - 1) * 10, current * 10).map(({ exercise, variants }) => <li key={exercise.id}>
-        <button className="exercise-catalog-row" type="button" onClick={() => setSelected({ exerciseId: exercise.id, variantId: variants[0].variantId })}>
+        <button className={`exercise-catalog-row training-tone-${trainingTone([exercise.muscleGroup, ...variants.flatMap((variant) => [variant.primaryMuscle, ...(variant.categories ?? [])])])}`} type="button" onClick={() => setSelected({ exerciseId: exercise.id, variantId: variants[0].variantId })}>
           <span><strong>{exercise.name}</strong><small>{exercise.muscleGroup} · {variantLabel(variants[0])}</small></span>
           <ChevronRight size={18} aria-hidden />
         </button>
@@ -103,7 +105,7 @@ export function ExerciseCatalogPanel({ api, exercises, users = [], memberId, act
   </section>;
 }
 
-function ExerciseDialog({ exercise, initialVariant, users, memberId, api, close, saved, edit }: {
+export function ExerciseDialog({ exercise, initialVariant, users, memberId, api, close, saved, edit }: {
   exercise: CatalogExercise; initialVariant: string; users: AdminData["users"]; memberId?: string; api: typeof request;
   close: () => void; saved: () => void; edit?: (exercise: CatalogExercise) => ReactNode;
 }) {
@@ -114,14 +116,31 @@ function ExerciseDialog({ exercise, initialVariant, users, memberId, api, close,
   const [page, setPage] = useState(1);
   const [revision, setRevision] = useState(0);
   const [preview, setPreview] = useState(false);
-  const [missing, setMissing] = useState(false);
   const [selected, setSelected] = useState<WorkoutRecordRow>();
   const [recordId, setRecordId] = useState("");
   const variant = exercise.variants.find((item) => item.variantId === variantId);
+  const previewUrl = variant?.iconUrl ?? exercise.iconUrl;
+  const previewReference = variant?.mediaReferenceId ?? exercise.mediaReferenceId;
+  const hasPreview = Boolean(previewUrl || previewReference);
   const historyVariant = filterVariant || exercise.variants.length === 1 ? variantId : undefined;
   const { result, error } = useWorkoutHistory(api, tab === "history" ? uid : "", !memberId, page, revision, exercise.id, historyVariant);
   return <DashboardDialog title={exercise.name} close={close}>
-    <p className="muted">{variant ? variantLabel(variant) : exercise.muscleGroup}</p>
+    <section className="exercise-detail-hero">
+      <div className="exercise-detail-image">
+        {previewUrl
+          ? <ExerciseMediaImage referenceId={previewReference} src={previewUrl} alt={`Vista previa de ${exercise.name}`} />
+          : <ImageIcon size={30} aria-hidden />}
+      </div>
+      <div className="exercise-detail-summary">
+        <span className={`exercise-muscle-tag training-tone-${trainingTone([variant?.primaryMuscle, exercise.muscleGroup, ...(variant?.categories ?? []), ...(exercise.categories ?? [])])}`}>{variant?.primaryMuscle ?? exercise.muscleGroup}</span>
+        <p>{variant ? variantLabel(variant) : exercise.muscleGroup}</p>
+        <div className="exercise-detail-actions">
+          <button className="button button-secondary" type="button" disabled={!hasPreview}
+            onClick={() => setPreview(true)}>Ver vista previa</button>
+          {edit?.(exercise)}
+        </div>
+      </div>
+    </section>
     {exercise.variants.length > 1 && <ExerciseOptions exercise={exercise} value={variantId} onChange={(id) => { setVariantId(id); setPage(1); }} />}
     <div className="routine-levels" role="group" aria-label="Detalles del ejercicio">
       <button className="button button-secondary" type="button" aria-pressed={tab === "history"} onClick={() => setTab("history")}>Registro del ejercicio</button>
@@ -151,14 +170,12 @@ function ExerciseDialog({ exercise, initialVariant, users, memberId, api, close,
         : "Este socio todavía no tiene registros para esta variante."}</p>)}
     </> : <>
       <div><h3>Recomendación de técnica</h3><p>{exercise.techniqueRecommendation || "Todavía no hay una recomendación de técnica."}</p></div>
-      <button className="button button-secondary" type="button" onClick={() => { setMissing(false); setPreview(true); }}>Vista previa</button>
-      {!memberId && <p className="muted">Archivo de vista previa <code>{exercise.id}.webp</code></p>}
-      {edit?.(exercise)}
     </>}
-    {preview && <DashboardDialog title={`Vista previa de ${exercise.name}`} close={() => setPreview(false)}>
-      {missing ? <p className="muted">La imagen del ejercicio todavía no está cargada.</p>
-        : <img className="exercise-preview-image" src={`/ejercicios/${encodeURIComponent(exercise.id)}.webp`}
-          alt={`Demostración de ${exercise.name}`} onError={() => setMissing(true)} />}
+    {preview && <DashboardDialog title={`Vista previa · ${exercise.name}${variant ? ` · ${variant.variantName}` : ""}`} close={() => setPreview(false)}>
+      {!hasPreview
+        ? <p className="exercise-preview-empty"><ImageIcon size={24} aria-hidden /> No hay una imagen disponible para este ejercicio.</p>
+        : <ExerciseMediaImage referenceId={previewReference} src={previewUrl}
+          className="exercise-preview-image" alt={`Demostración de ${exercise.name}`} />}
     </DashboardDialog>}
     {selected && <DashboardDialog title={`${exercise.name} · ${localDate.format(new Date(selected.date))}`} close={() => setSelected(undefined)}>
       <p>{selected.routineName}</p>

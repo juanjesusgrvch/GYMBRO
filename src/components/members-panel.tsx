@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import type { StaffRole } from "@/lib/access";
 import type { AdminData, MemberDetail, MemberFilters, MemberRosterPage, MemberRosterRow, Routine, TrainingPlan } from "@/lib/models";
 import { addCalendarDays } from "@/lib/rules";
@@ -8,6 +8,8 @@ import { errorMessage } from "@/lib/api";
 import { DashboardDialog, MemberFields, localDate, money } from "./dashboard-fields";
 import { EnrollmentConfirmation, EnrollmentDialog, useEnrollmentDialog } from "./enrollment-dialog";
 import { RoutineEditor } from "./routine-editor";
+import { RoutineHistory } from "./workout-history";
+import { WorkoutRecordDialog } from "./workout-record";
 import { Loading, Notice } from "./shared";
 import { useStaffApi } from "./staff-access";
 
@@ -18,8 +20,8 @@ function expiryLabel(expiry: MemberRosterRow["paymentExpiryDate"], today: AdminD
   return expiry < addCalendarDays(today, 3) ? `Próximo a vencer el ${date}` : `Cuota vigente hasta el ${date}`;
 }
 
-export function MembersPanel({ role, data, refresh, onEnrollmentChanged }: {
-  role: StaffRole; data: AdminData; refresh: () => Promise<void>; onEnrollmentChanged: () => void;
+export function MembersPanel({ role, data, refresh, onEnrollmentChanged, onAssignRoutine }: {
+  role: StaffRole; data: AdminData; refresh: () => Promise<void>; onEnrollmentChanged: () => void; onAssignRoutine: (uid: string) => void;
 }) {
   const api = useStaffApi();
   const enrollment = useEnrollmentDialog();
@@ -36,6 +38,7 @@ export function MembersPanel({ role, data, refresh, onEnrollmentChanged }: {
   const [error, setError] = useState("");
   const [reload, setReload] = useState(0);
   const [closedPin, setClosedPin] = useState("");
+  const [closedHomeCode, setClosedHomeCode] = useState("");
   const [notice, setNotice] = useState("");
 
   useEffect(() => {
@@ -74,6 +77,7 @@ export function MembersPanel({ role, data, refresh, onEnrollmentChanged }: {
       <button className="button button-primary" type="button" disabled={enrollment.pending} onClick={() => {
         setNotice("");
         setClosedPin("");
+        setClosedHomeCode("");
         void enrollment.open();
       }}>Agregar inscripción</button>
     </div>
@@ -84,10 +88,10 @@ export function MembersPanel({ role, data, refresh, onEnrollmentChanged }: {
         setSearch({});
         setPage(1);
       }}><option value="name">Nombre</option><option value="pin">PIN</option></select></label>
-      <label>{searchMode === "pin" ? "PIN de 4 dígitos" : "Nombre del socio"}
+      <label>{searchMode === "pin" ? "PIN de 4 a 12 dígitos" : "Nombre del socio"}
         <input type={searchMode === "pin" ? "password" : "search"} autoComplete="off"
-          maxLength={searchMode === "pin" ? 4 : 100} inputMode={searchMode === "pin" ? "numeric" : "search"}
-          pattern={searchMode === "pin" ? "[0-9]{4}" : undefined} value={term} onChange={(event) => setTerm(event.target.value)} />
+          maxLength={searchMode === "pin" ? 12 : 100} inputMode={searchMode === "pin" ? "numeric" : "search"}
+          pattern={searchMode === "pin" ? "[0-9]{4,12}" : undefined} value={term} onChange={(event) => setTerm(event.target.value)} />
       </label>
       <div className="staff-key-actions">
         <button className="button button-secondary" type="submit">Buscar</button>
@@ -101,7 +105,9 @@ export function MembersPanel({ role, data, refresh, onEnrollmentChanged }: {
     </form>
     {(enrollment.error || error || planError) && <Notice>{enrollment.error || error || planError}</Notice>}
     {notice && <Notice kind="success">{notice}</Notice>}
-    {closedPin && <EnrollmentConfirmation pin={closedPin} hide={() => setClosedPin("")} />}
+    {closedPin && <EnrollmentConfirmation pin={closedPin} homeCode={closedHomeCode} hide={() => {
+      setClosedPin(""); setClosedHomeCode("");
+    }} />}
     {!roster && !error && <Loading />}
     {roster && (roster.rows.length ? <>
       <ol className="member-directory ticket-list" start={first} key={roster.page} aria-label="Listado de socios">
@@ -124,14 +130,15 @@ export function MembersPanel({ role, data, refresh, onEnrollmentChanged }: {
     {showFilters && <MemberFiltersDialog filters={filters} plans={plans} close={() => setShowFilters(false)}
       apply={(next) => { setFilters(next); setPage(1); setShowFilters(false); }} />}
     {enrollment.ticket && <EnrollmentDialog ticket={enrollment.ticket} plans={plans} dismiss={enrollment.dismiss}
-      onFailed={onEnrollmentChanged} onClosed={(pin) => {
+      onFailed={onEnrollmentChanged} onClosed={(pin, homeCode) => {
         enrollment.dismiss();
         setClosedPin(pin);
+        setClosedHomeCode(homeCode);
         setPage(1);
         onEnrollmentChanged();
         void refreshRoster().catch((reason) => setError(errorMessage(reason)));
       }} />}
-    {selected && <MemberDialog key={selected.id} row={selected} role={role} data={data}
+    {selected && <MemberDialog key={selected.id} row={selected} role={role} data={data} onAssignRoutine={onAssignRoutine}
       refresh={refreshRoster} close={() => setSelected(undefined)} onDeleted={() => {
         setSelected(undefined);
         setNotice("Socio dado de baja. Su historial se conserva.");
@@ -172,14 +179,16 @@ function MemberFiltersDialog({ filters, plans, close, apply }: {
   </DashboardDialog>;
 }
 
-function MemberDialog({ row, role, data, refresh, close, onDeleted }: {
+function MemberDialog({ row, role, data, refresh, close, onDeleted, onAssignRoutine }: {
   row: MemberRosterRow; role: StaffRole; data: AdminData; refresh: () => Promise<void>; close: () => void; onDeleted: () => void;
+  onAssignRoutine: (uid: string) => void;
 }) {
   const api = useStaffApi();
   const [detail, setDetail] = useState<MemberDetail>();
   const [page, setPage] = useState(0);
   const [routines, setRoutines] = useState(false);
   const [editing, setEditing] = useState<Routine>();
+  const [training, setTraining] = useState<Routine>();
   const [profileOpen, setProfileOpen] = useState(false);
   const [pin, setPin] = useState<string | null>();
   const [action, setAction] = useState("");
@@ -236,7 +245,8 @@ function MemberDialog({ row, role, data, refresh, close, onDeleted }: {
         <p><strong>Género</strong> {detail.member.gender ?? "Sin dato"}</p>
       </div>
       <div className="staff-key-actions">
-        {detail.canRevealPin && <button className="button button-secondary" type="button" disabled={Boolean(action)} onClick={() => {
+      {detail.member.homeCode && <p><strong>Código personal</strong> {detail.member.homeCode}</p>}
+      {detail.canRevealPin && <button className="button button-secondary" type="button" disabled={Boolean(action)} onClick={() => {
           if (pin !== undefined) setPin(undefined);
           else void run("pin", async () => setPin((await api<{ pin: string | null }>("member-pin", { uid: row.id })).pin));
         }}>{pin === undefined ? "Mostrar PIN" : "Ocultar PIN"}</button>}
@@ -244,11 +254,11 @@ function MemberDialog({ row, role, data, refresh, close, onDeleted }: {
           Rutinas asignadas
         </button>
       </div>
-      {role === "instructor" && !detail.canRevealPin && <p className="muted">Podés consultar el PIN cuando el socio registre su ingreso de hoy.</p>}
       {pin === null ? <p className="muted">PIN anterior. Administración puede asignar uno nuevo para habilitar la consulta.</p>
         : pin !== undefined && <p>PIN <strong>{pin}</strong></p>}
       {role !== "instructor" && <form className="editor" onSubmit={changePin}>
-        <label>Nuevo PIN<input name="pin" inputMode="numeric" pattern="[0-9]{4}" maxLength={4} autoComplete="off" required /></label>
+        <label>Nuevo PIN (4 a 12 dígitos)<input name="pin" inputMode="numeric" pattern="[0-9]{4,12}" minLength={4}
+          maxLength={12} autoComplete="off" required /></label>
         <button className="button button-secondary" type="submit" disabled={Boolean(action)}>Cambiar PIN</button>
       </form>}
       {role !== "instructor" && <>
@@ -268,11 +278,12 @@ function MemberDialog({ row, role, data, refresh, close, onDeleted }: {
           <button className="button button-secondary" type="submit" disabled={Boolean(action)}>Guardar datos</button>
         </form>}
       </>}
-      {routines && <section className="editor">
+      {routines && <MemberModuleSection title="Rutinas asignadas">
         {!detail.routines.length && <p className="muted">Este socio todavía no tiene rutinas.</p>}
         <ul className="roster-list">{detail.routines.map((routine) => <li key={routine.id}>
           <strong>{routine.routineName}</strong>
           <div className="staff-key-actions">
+            <button className="button button-primary" type="button" onClick={() => setTraining(routine)}>Registrar entrenamiento</button>
             <button className="button button-secondary" type="button" onClick={() => setEditing(routine)}>Editar</button>
             {detail.canRevealPin && <button className="button button-quiet" type="button" disabled={Boolean(action)} onClick={() => {
               if (!window.confirm(`¿Eliminar la rutina «${routine.routineName}»?`)) return;
@@ -286,9 +297,13 @@ function MemberDialog({ row, role, data, refresh, close, onDeleted }: {
         </li>)}</ul>
         {editing && <RoutineEditor key={editing.id} api={api} data={data} routine={editing} refresh={reload}
           onCancel={() => setEditing(undefined)} onSaved={() => setEditing(undefined)} />}
-      </section>}
-      {detail.history && <section className="editor">
-        <h3>Historial del socio</h3>
+      </MemberModuleSection>}
+      <RoutineHistory key={`workout-history-${row.id}`} api={api} staffUid={row.id} users={data.users} revision={detail.routines.length}
+        onAssignRoutine={role === "instructor" || role === "admin" || role === "dev" ? () => {
+          close();
+          onAssignRoutine(row.id);
+        } : undefined} />
+      {detail.history && <MemberModuleSection title="Historial del socio">
         <div className="editor-grid">
           <section><h4>Asistencias</h4><ul>{detail.history.visits.map((date) => <li key={date}>{localDate.format(new Date(date))}</li>)}</ul>
             {!detail.history.visits.length && <p className="muted">Sin asistencias en esta página.</p>}</section>
@@ -303,7 +318,16 @@ function MemberDialog({ row, role, data, refresh, close, onDeleted }: {
           <button className="button button-secondary" type="button" disabled={detail.history.next === null}
             onClick={() => { setDetail(undefined); setPage(page + 1); }}>Siguiente</button>
         </div>
-      </section>}
+      </MemberModuleSection>}
     </>}
+    {training && <WorkoutRecordDialog key={training.id} api={api} routine={training} catalog={data.exercises}
+      staffUid={row.id} close={() => setTraining(undefined)} saved={() => { void reload().catch((reason) => setError(errorMessage(reason))); }} />}
   </DashboardDialog>;
+}
+
+function MemberModuleSection({ title, children }: { title: string; children: ReactNode }) {
+  return <section className="editor member-dialog-section" aria-label={title}>
+    <h3>{title}</h3>
+    {children}
+  </section>;
 }

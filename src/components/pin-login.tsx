@@ -75,9 +75,10 @@ export function PinLogin({ gymId, qrKey }: { gymId?: string; qrKey?: string }) {
     event.preventDefault();
     const fields = new FormData(event.currentTarget);
     const pin = String(fields.get("pin") ?? "");
+    const code = String(fields.get("code") ?? "").trim().toUpperCase();
     void perform(async () => {
       const [{ token }, { signInWithCustomToken }] = await Promise.all([
-        request<{ token: string }>(atGym ? "pin-login" : "home-login", atGym ? { gymId, qrKey, pin } : { pin }),
+        request<{ token: string }>(atGym ? "pin-login" : "home-login", atGym ? { gymId, qrKey, pin } : { code, pin }),
         import("firebase/auth"),
       ]);
       await signInWithCustomToken(clientAuth(atGym ? "gym" : "default"), token);
@@ -98,11 +99,14 @@ export function PinLogin({ gymId, qrKey }: { gymId?: string; qrKey?: string }) {
       {checking ? <Loading label="Comprobando el ingreso…" /> : success ? <div className="check-success" role="status">
         <span><Check size={30} aria-hidden /></span><strong>Asistencia registrada</strong>
       </div> : <>
-      <p className="muted">{atGym ? "Ingresá tu PIN para marcar tu asistencia." : "Ingresá tu PIN para consultar tu perfil y tu rutina."}</p>
+      <p className="muted">{atGym ? "Ingresá tu PIN para marcar tu asistencia." : "Ingresá tu código personal y tu PIN para consultar tu perfil y tu rutina."}</p>
       <form onSubmit={submit} className="pin-form" method="post">
-          <label htmlFor="gym-pin">Tu PIN de 4 dígitos</label>
+          {!atGym && <label htmlFor="home-code">Código personal<input id="home-code" name="code" type="text"
+            autoComplete="off" autoCapitalize="characters" spellCheck={false} pattern="[A-Za-z0-9]{8}"
+            minLength={8} maxLength={8} required /></label>}
+          <label htmlFor="gym-pin">Tu PIN de 4 a 12 dígitos</label>
           <input id="gym-pin" name="pin" type="password" inputMode="numeric" autoComplete="current-password"
-            pattern="[0-9]{4}" minLength={4} maxLength={4} required />
+            pattern="[0-9]{4,12}" minLength={4} maxLength={12} required />
           <button className="button button-primary pin-submit" disabled={!!busy}
             type="submit">{busy ? "Ingresando…" : "Ingresar"}</button>
       </form>

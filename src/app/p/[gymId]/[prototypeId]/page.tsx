@@ -10,5 +10,5 @@ export default async function Page({ params }: { params: Promise<{ gymId: string
   const review = await prototypeReview(gymId, prototypeId);
   if (!review) notFound();
   if ("redirectUrl" in review) redirect(review.redirectUrl);
-  return <PublicReviewPage review={review} />;
+  return <PublicReviewPage gymId={gymId} review={review} />;
 }

@@ -1,9 +1,9 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
-import { ArrowUpRight, CalendarCheck, CalendarDays, ChartNoAxesColumnIncreasing, MapPin, UsersRound } from "lucide-react";
+import { ArrowUpRight, CalendarCheck, CalendarDays, ChartNoAxesColumnIncreasing, MapPin, MessageSquareText, UsersRound } from "lucide-react";
 import { errorMessage } from "@/lib/api";
-import type { AdminData, GymMetrics, TrainingPlan } from "@/lib/models";
+import type { AdminData, GymMetrics, NegativeReviewPage, TrainingPlan } from "@/lib/models";
 import type { ReviewSettings } from "@/lib/reviews";
 import { DashboardDialog, cents, money } from "./dashboard-fields";
 import { ReviewManagement } from "./review-settings";
@@ -19,6 +19,7 @@ export function Metrics({ data, refresh, canManageReviews, openMembers }: {
   const [error, setError] = useState("");
   const [showPlans, setShowPlans] = useState(false);
   const [showAges, setShowAges] = useState(false);
+  const [showNegativeReviews, setShowNegativeReviews] = useState(false);
   const [revision, setRevision] = useState(0);
   useEffect(() => {
     let active = true;
@@ -37,7 +38,7 @@ export function Metrics({ data, refresh, canManageReviews, openMembers }: {
         void refresh().catch((reason) => setError(errorMessage(reason)));
       }}>Actualizar</button></div></div>
     {error && <Notice>{error}</Notice>}
-    <section className="metrics-cards" aria-label="Resumen de indicadores">
+    <section className="metrics-cards module-accent-metrics" aria-label="Resumen de indicadores">
       <article className="metric-card"><CalendarCheck aria-hidden /><span>Asistencias hoy</span><strong>{data.visits.day.toLocaleString("es-AR")}</strong></article>
       <article className="metric-card"><CalendarDays aria-hidden /><span>Asistencias del mes</span><strong>{data.visits.month.toLocaleString("es-AR")}</strong></article>
       <button className="metric-card metric-action" type="button" onClick={openMembers}>
@@ -51,11 +52,52 @@ export function Metrics({ data, refresh, canManageReviews, openMembers }: {
       </a> : <button className="metric-card metric-action" type="button" disabled>
         <MapPin aria-hidden /><span>Ver reseñas de Google Maps</span>
       </button>}
+      <button className="metric-card metric-action" type="button" onClick={() => setShowNegativeReviews(true)}>
+        <MessageSquareText aria-hidden /><span>Comentarios privados</span><strong>Ver comentarios</strong><ArrowUpRight aria-hidden />
+      </button>
     </section>
     {canManageReviews && <ReviewManagement onSaved={(review) => setMaps(review.mapsUrl)} />}
     {showPlans && <PlansDialog close={() => setShowPlans(false)} />}
     {showAges && metrics && <DashboardDialog title="Análisis de edad" close={() => setShowAges(false)}><AgePyramid ages={metrics.ages} /></DashboardDialog>}
+    {showNegativeReviews && <NegativeReviewsDialog api={api} close={() => setShowNegativeReviews(false)} />}
   </>;
+}
+
+function NegativeReviewsDialog({ api, close }: { api: ReturnType<typeof useStaffApi>; close: () => void }) {
+  const [page, setPage] = useState<NegativeReviewPage>();
+  const [cursor, setCursor] = useState<string>();
+  const [history, setHistory] = useState<(string | undefined)[]>([]);
+  const [error, setError] = useState("");
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    let active = true;
+    setPage(undefined); setError("");
+    void api<NegativeReviewPage>("negative-reviews", { cursor }).then((result) => {
+      if (active) setPage(result);
+    }).catch((reason) => { if (active) setError(errorMessage(reason)); });
+    return () => { active = false; };
+  }, [api, attempt, cursor]);
+  return <DashboardDialog title="Comentarios privados" close={close}>
+    <p className="muted">Opiniones de 1 a 3 estrellas recibidas en la página de reseñas.</p>
+    {error && <Notice>{error}</Notice>}
+    {!page && !error && <Loading />}
+    {page && (page.rows.length ? <ul className="negative-review-list">
+      {page.rows.map((item) => <li key={item.id}>
+        <div><strong>{item.rating} {item.rating === 1 ? "estrella" : "estrellas"}</strong>
+          <time dateTime={item.createdAt}>{new Intl.DateTimeFormat("es-AR", { dateStyle: "medium", timeStyle: "short" }).format(new Date(item.createdAt))}</time></div>
+        <p>{item.comment}</p>
+      </li>)}
+    </ul> : <p className="muted">Todavía no hay comentarios recibidos.</p>)}
+    <div className="staff-key-actions">
+      {error && <button className="button button-secondary" type="button" onClick={() => setAttempt((value) => value + 1)}>Reintentar</button>}
+      {history.length > 0 && <button className="button button-secondary" type="button" disabled={!page} onClick={() => {
+        setCursor(history.at(-1)); setHistory((items) => items.slice(0, -1));
+      }}>Anterior</button>}
+      {page?.nextCursor && <button className="button button-secondary" type="button" onClick={() => {
+        setHistory((items) => [...items, cursor]); setCursor(page.nextCursor ?? undefined);
+      }}>Siguiente</button>}
+    </div>
+  </DashboardDialog>;
 }
 
 function AgePyramid({ ages }: { ages: GymMetrics["ages"] }) {

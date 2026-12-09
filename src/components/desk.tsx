@@ -68,6 +68,7 @@ export function DeskPanel({ feed, members, refreshMembers, canManageLinks }: {
   const [plans, setPlans] = useState<TrainingPlan[]>([]);
   const [notice, setNotice] = useState("");
   const [closedPin, setClosedPin] = useState("");
+  const [closedHomeCode, setClosedHomeCode] = useState("");
   const [error, setError] = useState("");
 
   useEffect(() => {
@@ -98,7 +99,9 @@ export function DeskPanel({ feed, members, refreshMembers, canManageLinks }: {
     {(enrollment.error || error) && <Notice>{enrollment.error || error}</Notice>}
     {feed.error && <Notice>{feed.error}</Notice>}
     {notice && <Notice kind="success">{notice}</Notice>}
-    {closedPin && <EnrollmentConfirmation pin={closedPin} hide={() => setClosedPin("")} />}
+    {closedPin && <EnrollmentConfirmation pin={closedPin} homeCode={closedHomeCode} hide={() => {
+      setClosedPin(""); setClosedHomeCode("");
+    }} />}
     <DayRecords date={gymDate()} revision={feed.data} />
     {Boolean(feed.data?.tickets.length) && <section className="admin-panel editor">
       <h2>Inscripciones pendientes de cierre</h2>
@@ -121,9 +124,10 @@ export function DeskPanel({ feed, members, refreshMembers, canManageLinks }: {
       saved();
     }} />}
     {enrollment.ticket && <EnrollmentDialog ticket={enrollment.ticket} plans={plans} dismiss={enrollment.dismiss}
-      onFailed={() => void feed.refresh()} onClosed={(pin) => {
+      onFailed={() => void feed.refresh()} onClosed={(pin, homeCode) => {
         enrollment.dismiss();
         setClosedPin(pin);
+        setClosedHomeCode(homeCode);
         saved();
       }} />}
   </>;

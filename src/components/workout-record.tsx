@@ -35,8 +35,9 @@ export function WorkoutRecordDialog({ api, routine, catalog, record, staffUid, c
 
   useEffect(() => {
     let current = true;
-    const action = record ? staffUid ? "staff-workout-record" : "workout-record" : "workout-active";
-    void api<TrainingData | null>(action, record ? { workoutId: record, uid: staffUid } : { routineId })
+    const action = record ? staffUid ? "staff-workout-record" : "workout-record"
+      : staffUid ? "staff-workout-active" : "workout-active";
+    void api<TrainingData | null>(action, record ? { workoutId: record, uid: staffUid } : { routineId, uid: staffUid })
       .then((result) => {
         if (!current) return;
         if (result) { setData(result); setEditing(!result.workout.finished); }
@@ -51,7 +52,7 @@ export function WorkoutRecordDialog({ api, routine, catalog, record, staffUid, c
     setBusy(true);
     setError("");
     try {
-      setData(await api<TrainingData>("start", { routineId }));
+      setData(await api<TrainingData>(staffUid ? "staff-workout-start" : "start", { routineId, uid: staffUid }));
       setEditing(true);
     } catch (reason) { setError(errorMessage(reason)); }
     finally { pending.current = false; setBusy(false); }

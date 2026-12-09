@@ -6,9 +6,13 @@ next-env.d.ts
 secrets/
 *-firebase-adminsdk-*.json
 service-account*.json
+serviceAccountKey.json
 *.pem
 *.key
 *.tsbuildinfo
 firebase-debug.log
 firestore-debug.log
 .local-tools/
+data-migration/
+datos-prod/
+datos-prod.zip

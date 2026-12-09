@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { Timestamp, type DocumentSnapshot } from "firebase-admin/firestore";
 import type { StaffRole } from "@/lib/access";
-import type { CatalogExercise, Exercise } from "@/lib/models";
+import type { CatalogExercise, Exercise, ExerciseMediaReference } from "@/lib/models";
 import { RequestError } from "./errors";
 import { exerciseCatalog } from "./exercise-catalog";
+import { localExerciseMediaReferences } from "./exercise-media";
 import { db } from "./firebase";
 import { gymCollection } from "./gyms";
 
@@ -22,6 +23,17 @@ function globalExercises() {
   return db().collection("globalExercises");
 }
 
+function usableMediaUrl(value: unknown): value is string {
+  if (typeof value !== "string") return false;
+  if (value.startsWith("https://")) return true;
+  const emulator = process.env.NODE_ENV === "development" ? process.env.STORAGE_EMULATOR_HOST?.replace(/\/$/, "") : undefined;
+  return Boolean(emulator?.startsWith("http://127.0.0.1:") && value.startsWith(`${emulator}/v0/`));
+}
+
+function exerciseMediaType(url: string): "gif" | "image" {
+  return /\.gif(?:[?#]|$)/i.test(url) ? "gif" : "image";
+}
+
 export function exerciseRefs(id: string, gymId: string) {
   return [globalExercises().doc(id), gymCollection(gymId, "exerciseBank").doc(id)] as const;
 }
@@ -29,8 +41,8 @@ export function exerciseRefs(id: string, gymId: string) {
 function catalogExercise(doc: DocumentSnapshot, scope: "gym" | "global"): CatalogExercise {
   const exercise = doc.data() as StoredExercise | CatalogExercise;
   if (!("variantIds" in exercise)) return { ...exercise, scope };
-  const { id, name, muscleGroup, techniqueRecommendation, createdBy, variants, variantIds, variantDetails, secondaryMuscles, categories } = exercise;
-  return { id, name, muscleGroup, techniqueRecommendation, createdBy, scope,
+  const { id, name, muscleGroup, techniqueRecommendation, iconUrl, mediaReferenceId, createdBy, variants, variantIds, variantDetails, secondaryMuscles, categories } = exercise;
+  return { id, name, muscleGroup, techniqueRecommendation, iconUrl, mediaReferenceId, createdBy, scope,
     ...(secondaryMuscles ? { secondaryMuscles } : {}), ...(categories ? { categories } : {}),
     variants: variantDetails ?? variants.map((variantName, index) => ({ variantName, variantId: variantIds[index] })) };
 }
@@ -41,22 +53,39 @@ export function readExercise(global: DocumentSnapshot, legacy: DocumentSnapshot)
 }
 
 function readGlobal(global: DocumentSnapshot): CatalogExercise | undefined {
-  return global.exists ? catalogExercise(global, "global") : exerciseCatalog().get(global.id);
+  if (!global.exists || global.get("createdBy") === "dataset-import") return exerciseCatalog().get(global.id);
+  return catalogExercise(global, "global");
 }
 
 export async function listGlobalExercises() {
   const global = await globalExercises().get();
   const entries = new Map(exerciseCatalog());
-  for (const doc of global.docs) entries.set(doc.id, catalogExercise(doc, "global"));
+  for (const doc of global.docs) {
+    if (doc.get("createdBy") !== "dataset-import") entries.set(doc.id, catalogExercise(doc, "global"));
+  }
   return [...entries.values()].sort((a, b) => a.name.localeCompare(b.name, "es"));
 }
 
 export async function listExercises(gymId: string) {
   const [global, legacy] = await Promise.all([globalExercises().get(), gymCollection(gymId, "exerciseBank").get()]);
   const entries = new Map(exerciseCatalog());
-  for (const doc of global.docs) entries.set(doc.id, catalogExercise(doc, "global"));
+  for (const doc of global.docs) {
+    if (doc.get("createdBy") !== "dataset-import") entries.set(doc.id, catalogExercise(doc, "global"));
+  }
   for (const doc of legacy.docs) entries.set(doc.id, catalogExercise(doc, "gym"));
   return [...entries.values()].sort((a, b) => a.name.localeCompare(b.name, "es"));
+}
+
+export async function listExerciseMediaReferences(): Promise<ExerciseMediaReference[]> {
+  if (process.env.NODE_ENV === "development") return localExerciseMediaReferences();
+  const snapshot = await globalExercises().where("createdBy", "==", "dataset-import").get();
+  return snapshot.docs.flatMap((doc) => {
+    const iconUrl = doc.get("iconUrl");
+    if (typeof iconUrl !== "string" || !iconUrl) return [];
+    const item = catalogExercise(doc, "global");
+    return [{ id: item.id, name: item.name, muscleGroup: item.muscleGroup, iconUrl, mediaType: exerciseMediaType(iconUrl),
+      categories: item.categories ?? [], variants: item.variants }];
+  }).sort((a, b) => a.name.localeCompare(b.name, "es"));
 }
 
 export async function saveExercise(actor: Actor, { id, scope, variants, iconUrl, ...fields }: ExerciseInput, gymId: string) {
@@ -67,6 +96,9 @@ export async function saveExercise(actor: Actor, { id, scope, variants, iconUrl,
     const [globalDoc, localDoc] = await tx.getAll(global, local);
     const general = actor.role === "dev" && (scope === "global" || (scope === undefined && !localDoc.exists));
     const ref = general ? global : local;
+    if (ref === global && globalDoc.get("createdBy") === "dataset-import") {
+      throw new RequestError(409, "Las fichas importadas se conservan solo como referencias de imágenes.");
+    }
     const current = id ? (general ? readGlobal(globalDoc) : readExercise(globalDoc, localDoc)) : undefined;
     if (id && !current) throw new RequestError(404, "Ejercicio inexistente.");
     const previousIds = current?.variants.map(({ variantId }) => variantId) ?? [];
@@ -82,6 +114,7 @@ export async function saveExercise(actor: Actor, { id, scope, variants, iconUrl,
     const existing = (ref === local ? localDoc : globalDoc).data() as StoredExercise | undefined;
     const entry: StoredExercise = {
       ...fields, id: ref.id, iconUrl: iconUrl === undefined ? existing?.iconUrl ?? null : iconUrl,
+      ...(existing?.mediaReferenceId ? { mediaReferenceId: existing.mediaReferenceId } : {}),
       variants: variants.map(({ variantName }) => variantName),
       variantIds: details.map(({ variantId }) => variantId),
       variantDetails: details,
@@ -96,13 +129,65 @@ export async function saveExercise(actor: Actor, { id, scope, variants, iconUrl,
   return { id: exerciseId };
 }
 
+export async function setGlobalExerciseMediaReference(actor: Actor, exerciseId: string, variantId: string, referenceId: string) {
+  if (actor.role !== "dev") throw new RequestError(403, "Solo Desarrollo puede cambiar imágenes del catálogo general.");
+  const exercises = globalExercises();
+  const target = exercises.doc(exerciseId);
+  const mediaType = referenceId.endsWith("-gif") ? "gif" : "image";
+  const referenceDocId = mediaType === "gif" ? referenceId.slice(0, -4) : referenceId;
+  const reference = exercises.doc(referenceDocId);
+  const baseExercise = exerciseCatalog().get(exerciseId);
+  const createdAt = Timestamp.now();
+  const result = await db().runTransaction(async (tx) => {
+    const [targetSnapshot, referenceSnapshot] = await tx.getAll(target, reference);
+    if ((!targetSnapshot.exists && !baseExercise) || !referenceSnapshot.exists) {
+      throw new RequestError(404, "No encontramos el ejercicio o la imagen de referencia.");
+    }
+    if (targetSnapshot.get("createdBy") === "dataset-import") {
+      throw new RequestError(409, "Las fichas importadas solo se usan para buscar imágenes.");
+    }
+    if (referenceSnapshot.get("createdBy") !== "dataset-import") {
+      throw new RequestError(400, "Elegí una imagen del catálogo de referencias importadas.");
+    }
+    const referenceUrl = referenceSnapshot.get("iconUrl");
+    if (!usableMediaUrl(referenceUrl)) {
+      throw new RequestError(400, "El ejercicio elegido no tiene una imagen de referencia disponible.");
+    }
+    const existingExercise = targetSnapshot.exists ? catalogExercise(targetSnapshot, "global") : baseExercise;
+    const variant = existingExercise?.variants.find((item) => item.variantId === variantId);
+    if (!existingExercise || !variant) throw new RequestError(404, "No encontramos esa variante del ejercicio.");
+    const variantDetails = existingExercise.variants.map((item) => item.variantId === variantId
+      ? { ...item, iconUrl: referenceUrl, mediaReferenceId: referenceId,
+        mediaType: mediaType === "gif" ? "gif" as const : exerciseMediaType(referenceUrl) } : item);
+    if (targetSnapshot.exists) {
+      tx.update(target, { variantDetails, updatedAt: createdAt });
+    } else if (baseExercise) {
+      const { id, name, muscleGroup, techniqueRecommendation, variants, secondaryMuscles, categories } = baseExercise;
+      const entry: StoredExercise = {
+        id, name, muscleGroup, techniqueRecommendation, iconUrl: null,
+        variants: variants.map(({ variantName }) => variantName),
+        variantIds: variants.map(({ variantId }) => variantId), variantDetails,
+        secondaryMuscles, categories, createdBy: actor.uid, authorRole: "developer", createdAt,
+      };
+      tx.create(target, entry);
+    }
+    return { id: exerciseId, variantId, referenceId };
+  });
+  return result;
+}
+
 export async function deleteExercise(actor: Actor, id: string, gymId: string, scope?: "gym" | "global") {
   if (actor.role !== "dev") throw new RequestError(403, "Solo Desarrollo puede eliminar ejercicios.");
   const [global, local] = exerciseRefs(id, gymId);
   await db().runTransaction(async (tx) => {
     const [globalDoc, localDoc] = await tx.getAll(global, local);
     if (scope !== "global" && localDoc.exists) tx.delete(local);
-    else if (scope !== "gym" && globalDoc.exists) tx.delete(global);
+    else if (scope !== "gym" && globalDoc.exists) {
+      if (globalDoc.get("createdBy") === "dataset-import") {
+        throw new RequestError(409, "Las fichas importadas se conservan solo como referencias de imágenes.");
+      }
+      tx.delete(global);
+    }
   });
   return { id };
 }
