@@ -8,7 +8,7 @@ import { PrototypeInventory } from "./prototype-inventory";
 import { Loading, Notice } from "./shared";
 import { StaffKeys } from "./staff-keys";
 
-export function DevConsole({ openGym }: { openGym: (id: string) => void }) {
+export function DevConsole({ openGym }: { openGym: (id: string, view?: "dev" | "member" | "gif") => void }) {
   const [gyms, setGyms] = useState<Gym[]>();
   const [error, setError] = useState("");
   const [creating, setCreating] = useState(false);
@@ -69,6 +69,8 @@ export function DevConsole({ openGym }: { openGym: (id: string) => void }) {
             {open && <div className="editor">
               <div className="staff-key-actions">
                 <button className="button button-primary" type="button" onClick={() => openGym(gym.id)}>Abrir dashboard</button>
+                <button className="button button-secondary" type="button" onClick={() => openGym(gym.id, "member")}>Vista de socio</button>
+                <button className="button button-secondary" type="button" onClick={() => openGym(gym.id, "gif")}>Catálogo GIF</button>
                 <button className="button button-secondary" type="button" aria-expanded={staffOpen}
                   onClick={() => setStaffGym(staffOpen ? undefined : gym.id)}>Cuentas del equipo</button>
                 <button className="button button-secondary" type="button" aria-expanded={configOpen}

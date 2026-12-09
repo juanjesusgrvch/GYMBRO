@@ -7,6 +7,8 @@ import { gymApi } from "@/lib/api";
 import { clientAuth } from "@/lib/firebase-client";
 import { Loading } from "./shared";
 import { StaffEntry } from "./staff-entry";
+import { HaloField, HaloFieldContent, HaloFieldLabel } from "./ui/halo-field";
+import { HaloInput } from "./ui/halo-input";
 
 async function request<T>(action: string, body: object) {
   let response: Response;
@@ -101,12 +103,14 @@ export function PinLogin({ gymId, qrKey }: { gymId?: string; qrKey?: string }) {
       </div> : <>
       <p className="muted">{atGym ? "Ingresá tu PIN para marcar tu asistencia." : "Ingresá tu código personal y tu PIN para consultar tu perfil y tu rutina."}</p>
       <form onSubmit={submit} className="pin-form" method="post">
-          {!atGym && <label htmlFor="home-code">Código personal<input id="home-code" name="code" type="text"
-            autoComplete="off" autoCapitalize="characters" spellCheck={false} pattern="[A-Za-z0-9]{8}"
-            minLength={8} maxLength={8} required /></label>}
-          <label htmlFor="gym-pin">Tu PIN de 4 a 12 dígitos</label>
-          <input id="gym-pin" name="pin" type="password" inputMode="numeric" autoComplete="current-password"
-            pattern="[0-9]{4,12}" minLength={4} maxLength={12} required />
+          {!atGym && <HaloField className="login-halo-field"><HaloFieldLabel htmlFor="home-code">Código personal</HaloFieldLabel>
+            <HaloFieldContent><HaloInput id="home-code" name="code" type="text" autoComplete="off"
+              autoCapitalize="characters" spellCheck={false} pattern="[A-Za-z0-9]{8}" minLength={8} maxLength={8} required /></HaloFieldContent>
+          </HaloField>}
+          <HaloField className="login-halo-field"><HaloFieldLabel htmlFor="gym-pin">Tu PIN de 4 a 12 dígitos</HaloFieldLabel>
+            <HaloFieldContent><HaloInput id="gym-pin" name="pin" type="password" inputMode="numeric" autoComplete="current-password"
+              pattern="[0-9]{4,12}" minLength={4} maxLength={12} required /></HaloFieldContent>
+          </HaloField>
           <button className="button button-primary pin-submit" disabled={!!busy}
             type="submit">{busy ? "Ingresando…" : "Ingresar"}</button>
       </form>

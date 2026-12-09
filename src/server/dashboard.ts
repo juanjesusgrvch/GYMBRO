@@ -1,7 +1,7 @@
 import type { DocumentSnapshot, Query, Timestamp } from "firebase-admin/firestore";
 import type { StaffRole } from "@/lib/access";
 import type { CollectionEntry, DateOnly, GymMetrics, MemberDetail, MemberRosterPage, MemberRosterQuery, ReceptionDay, RenewalMember, Routine, User } from "@/lib/models";
-import { addCalendarDays, gymDate, isExpired } from "@/lib/rules";
+import { addCalendarDays, ageFromBirthDate, gymDate, isExpired } from "@/lib/rules";
 import { RequestError } from "./errors";
 import { gymCollection } from "./gyms";
 import { db } from "./firebase";
@@ -12,8 +12,8 @@ import { ensureMemberHomeCode } from "./members";
 const pageSize = 15;
 const localMidnight = (date: DateOnly) => new Date(`${date}T00:00:00-03:00`);
 const readDate = (doc: DocumentSnapshot) => (doc.get("date") as Timestamp | undefined)?.toDate().toISOString() ?? null;
-const age = (user: Pick<User, "age" | "birthYear">) => user.birthYear
-  ? Number(gymDate().slice(0, 4)) - user.birthYear : user.age;
+const age = (user: Pick<User, "age" | "birthYear" | "dateOfBirth">) => user.dateOfBirth
+  ? ageFromBirthDate(user.dateOfBirth) : user.birthYear ? Number(gymDate().slice(0, 4)) - user.birthYear : user.age;
 const gender = (value: unknown) => {
   const code = String(value ?? "").trim().toUpperCase();
   if (["M", "MASCULINO", "HOMBRE"].includes(code)) return "M";
@@ -92,7 +92,7 @@ export async function receptionMonth(gymId: string, from: DateOnly, to: DateOnly
 
 async function registeredMembers(gymId: string) {
   const data = await gymCollection(gymId, "users").orderBy("name")
-    .select("name", "loginId", "archived", "paymentExpiryDate", "age", "birthYear", "gender", "lastPlanId").get();
+    .select("name", "loginId", "archived", "paymentExpiryDate", "age", "birthYear", "dateOfBirth", "gender", "lastPlanId").get();
   return data.docs.filter((doc) => typeof doc.get("loginId") === "string");
 }
 
@@ -155,7 +155,7 @@ async function accessibleMember(gymId: string, uid: string) {
 
 export async function dashboardMember(gymId: string, uid: string, page: number): Promise<MemberDetail> {
   const user = await accessibleMember(gymId, uid);
-  const member = { id: uid, name: user.name, age: age(user), birthYear: user.birthYear,
+  const member = { id: uid, name: user.name, age: age(user), birthYear: user.birthYear, dateOfBirth: user.dateOfBirth,
     gender: gender(user.gender), paymentExpiryDate: user.paymentExpiryDate ?? null, homeCode: user.homeCode };
   const docs = await gymCollection(gymId, "routines").where("userId", "==", uid).get();
   const routines = docs.docs.map((doc) => doc.data() as Routine).sort((a, b) => a.routineName.localeCompare(b.routineName, "es"));
@@ -187,7 +187,7 @@ export async function dashboardMetrics(gymId: string): Promise<GymMetrics> {
   for (const doc of users) {
     const years = age(doc.data() as User);
     const code = gender(doc.get("gender"));
-    if (!Number.isFinite(years)) continue;
+    if (years === undefined || !Number.isFinite(years)) continue;
     const range = ages.find(({ from, to }) => years >= from && (to === null || years <= to));
     if (range && code === "M") range.m++;
     if (range && code === "F") range.f++;

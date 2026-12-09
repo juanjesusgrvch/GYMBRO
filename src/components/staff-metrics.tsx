@@ -9,6 +9,7 @@ import { DashboardDialog, cents, money } from "./dashboard-fields";
 import { ReviewManagement } from "./review-settings";
 import { Loading, Notice } from "./shared";
 import { useStaffApi } from "./staff-access";
+import { HaloSelectField } from "./ui/halo-select-field";
 
 export function Metrics({ data, refresh, canManageReviews, openMembers }: {
   data: AdminData; refresh: () => Promise<void>; canManageReviews: boolean; openMembers: () => void;
@@ -165,12 +166,10 @@ function PlansDialog({ close }: { close: () => void }) {
     {error && <Notice>{error}</Notice>}
     {notice && <Notice kind="success">{notice}</Notice>}
     {plans ? <>
-      <label>Plan<select value={selected} onChange={(event) => { setSelected(event.target.value); setNotice(""); }} disabled={busy}>
-        <option value="">Nuevo plan</option>
-        {plans.map(({ id, name, days, priceCents }) => <option key={id} value={id}>
-          {name} · {days} días{priceCents === null ? "" : ` · ${money.format(priceCents / 100)}`}
-        </option>)}
-      </select></label>
+      <HaloSelectField label="Plan" value={selected || "__new__"} disabled={busy} onChange={(value) => {
+        setSelected(value === "__new__" ? "" : value); setNotice("");
+      }} options={[{ value: "__new__", label: "Nuevo plan" }, ...plans.map(({ id, name, days, priceCents }) => ({ value: id,
+        label: `${name} · ${days} días${priceCents === null ? "" : ` · ${money.format(priceCents / 100)}`}` }))]} />
       <form className="editor" key={selected} onSubmit={(event) => void save(event)}>
         <label>Nombre<input name="name" defaultValue={plan?.name} required maxLength={100} /></label>
         <div className="editor-grid">

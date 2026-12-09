@@ -19,6 +19,11 @@ import { StaffGym, useStaffApi } from "./staff-access";
 import { Metrics } from "./staff-metrics";
 import { DeveloperMemberPreview } from "./developer-member-preview";
 import { Loading, Notice, Shell, useSession } from "./shared";
+import { GradientButtonGroup } from "./ui/gradient-button-group";
+import { showPolishedToast } from "./ui/halo-toast";
+import { CopyButton } from "./ui/copy-button";
+import { ExternalLink } from "lucide-react";
+import { HaloSelectField } from "./ui/halo-select-field";
 
 export function AdminScreen() {
   const { session } = useSession();
@@ -29,49 +34,57 @@ export function AdminScreen() {
 
 function StaffPanel({ role, initialGym }: { role: StaffRole; initialGym: string }) {
   const [selectedGym, setSelectedGym] = useState<string>();
-  const [perspective, setPerspective] = useState<StaffRole | "member">("dev");
+  const [perspective, setPerspective] = useState<StaffRole | "member" | "gif">("dev");
   const gymId = role === "dev" ? selectedGym : initialGym;
   const area = role === "dev" ? "Desarrollo" : role === "admin" ? "Administración" : "Moderación";
-  const localDeveloperPreview = role === "dev" && process.env.NODE_ENV === "development" && Boolean(gymId);
-  const panelRole: StaffRole = role === "dev" && perspective !== "member" ? perspective : role;
+  const developerTools = role === "dev" && Boolean(gymId);
+  const panelRole: StaffRole = role === "dev" && perspective !== "member" && perspective !== "gif" ? perspective : role;
   return <Shell area={area}>
     {role === "dev" && (gymId
       ? <button className="button button-secondary dev-back" type="button" onClick={() => setSelectedGym(undefined)}>Volver a gimnasios</button>
-      : <DevConsole openGym={setSelectedGym} />)}
+      : <DevConsole openGym={(id, view = "dev") => { setSelectedGym(id); setPerspective(view); }} />)}
     {gymId && <StaffGym.Provider key={gymId} value={gymId}>
-      {localDeveloperPreview && <div className="developer-preview-bar">
-        <div><strong>Control de perspectiva local</strong><small>Solo cambia la vista; la sesión mantiene los permisos reales de Desarrollo.</small></div>
-        <label>Ver como<select value={perspective} onChange={(event) => setPerspective(event.target.value as StaffRole | "member")}>
-          <option value="dev">Desarrollo</option><option value="admin">Administrador</option>
-          <option value="instructor">Instructor</option><option value="member">Socio</option>
-        </select></label>
+      {developerTools && <div className="developer-preview-bar">
+        <div><strong>Control de perspectiva</strong><small>Podés ver el panel del socio sin cambiar los permisos de Desarrollo.</small></div>
+        <HaloSelectField label="Ver como" value={perspective} onChange={(value) => setPerspective(value as StaffRole | "member" | "gif")}
+          options={[{ value: "dev", label: "Desarrollo" }, { value: "admin", label: "Administrador" },
+            { value: "instructor", label: "Instructor" }, { value: "member", label: "Socio" },
+            { value: "gif", label: "Catálogo GIF" }]} />
       </div>}
-      {localDeveloperPreview && perspective === "member"
+      {developerTools && perspective === "member"
         ? <DeveloperMemberPreview key={gymId} />
-        : <AdminPanel key={panelRole} role={panelRole} />}
+        : <AdminPanel key={panelRole + ":" + perspective} role={panelRole} initialTab={perspective === "gif" ? "exercises" : undefined} />}
     </StaffGym.Provider>}
   </Shell>;
 }
 
 const tabs = [
-  { id: "desk", label: "Recepción", icon: Bell },
-  { id: "metrics", label: "Indicadores", icon: ChartNoAxesColumnIncreasing },
-  { id: "members", label: "Socios", icon: UsersRound },
-  { id: "exercises", label: "Ejercicios", icon: Dumbbell },
-  { id: "routines", label: "Rutinas", icon: ClipboardList },
-  { id: "entry", label: "Ingreso", icon: QrCode },
+  { id: "desk", label: "Recepción", icon: Bell, accent: "#e8ad51" },
+  { id: "metrics", label: "Indicadores", icon: ChartNoAxesColumnIncreasing, accent: "#7cc9a4" },
+  { id: "members", label: "Socios", icon: UsersRound, accent: "#8bb7e8" },
+  { id: "exercises", label: "Ejercicios", icon: Dumbbell, accent: "#da83b7" },
+  { id: "routines", label: "Rutinas", icon: ClipboardList, accent: "#d9e95a" },
+  { id: "entry", label: "Ingreso", icon: QrCode, accent: "#9b91e7" },
 ] as const;
 
 type Tab = typeof tabs[number]["id"];
 
-function AdminPanel({ role }: { role: StaffRole }) {
-  const [tab, setTab] = useState<Tab>(role === "instructor" ? "desk" : "metrics");
+function AdminPanel({ role, initialTab }: { role: StaffRole; initialTab?: Tab }) {
+  const [tab, setTab] = useState<Tab>(initialTab ?? (role === "instructor" ? "desk" : "metrics"));
   const [routineTarget, setRoutineTarget] = useState<string>();
   const api = useStaffApi();
   const feed = useDesk();
   const [data, setData] = useState<AdminData>();
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
+  const lastArrivalToast = useRef("");
+
+  useEffect(() => {
+    const latest = feed.toasts.at(-1);
+    if (!latest || latest === lastArrivalToast.current) return;
+    lastArrivalToast.current = latest;
+    showPolishedToast({ title: `${latest} ingresó`, description: "Se registró el ingreso al gimnasio.", duration: 4200 });
+  }, [feed.toasts]);
 
   async function refresh() {
     setData(await api<AdminData>("admin"));
@@ -88,14 +101,10 @@ function AdminPanel({ role }: { role: StaffRole }) {
     <section className="hero compact"><div><h1>{data?.gym.name ?? "Gestión del gimnasio"}</h1></div>
       <div className="hero-icon"><UsersRound size={52} strokeWidth={1.25} aria-hidden /></div>
     </section>
-    <nav className="admin-tabs" aria-label="Secciones de administración">
-      {tabs.filter(({ id }) => (id !== "entry" || role === "dev") && (id !== "metrics" || role !== "instructor")).map(({ id, label, icon: Icon }) => <button className={`admin-tab admin-tab-${id}`} type="button" key={id} aria-pressed={id === tab} onClick={() => setTab(id)}>
-        <Icon size={19} aria-hidden /> {label}{id === "desk" && feed.overflow > 0 && <small>+{feed.overflow}</small>}
-      </button>)}
-    </nav>
-    <div className="desk-toasts" aria-live="polite" aria-atomic="true">
-      {feed.toasts.map((name, index) => <div key={index} className="notice notice-success">{name} ingresó.</div>)}
-    </div>
+    <GradientButtonGroup activeId={tab} onChange={(id) => setTab(id as Tab)}
+      items={tabs.filter(({ id }) => (id !== "entry" || role === "dev") && (id !== "metrics" || role !== "instructor"))
+        .map(({ id, label, icon: Icon, accent }) => ({ id, label: id === "desk" && feed.overflow > 0 ? `${label} +${feed.overflow}` : label,
+          icon: <Icon size={19} aria-hidden />, accent }))} />
     {error ? <><Notice>{error}</Notice><button className="button button-secondary" onClick={() => { setError(""); setAttempt(attempt + 1); }}>Reintentar</button></>
       : !data ? <Loading /> : <>
         {tab === "desk" && <DeskPanel feed={feed} members={data.users} refreshMembers={refresh} canManageLinks={role !== "instructor"} />}
@@ -159,9 +168,8 @@ function ExerciseEditOptions({ role, exercise, refresh, onSaved }: {
     if (defaultGlobal) void loadGlobalCatalog();
   }}>Editar ejercicio</button>;
   return <div className="editor">
-    {role === "dev" && <label>Guardar cambios en<select value={scope} onChange={(event) => void pick(event.target.value === "global" ? "global" : "gym")}>
-      <option value="gym">Este gimnasio</option><option value="global">Catálogo general</option>
-    </select></label>}
+    {role === "dev" && <HaloSelectField label="Guardar cambios en" value={scope} onChange={(value) => void pick(value === "global" ? "global" : "gym")}
+      options={[{ value: "gym", label: "Este gimnasio" }, { value: "global", label: "Catálogo general" }]} />}
     {error && <Notice>{error}</Notice>}
     {exercise && scope === "global" && !general && !error && <Loading />}
     {exercise && scope === "global" && general && !target && <p className="muted">Este ejercicio pertenece al gimnasio.</p>}
@@ -253,7 +261,6 @@ function Routines({ data, refresh, initialTargetId, onInitialTargetHandled }: {
 
 function GymQr({ gym, url, onRotate }: { gym: string; url: string; onRotate: (url: string) => void }) {
   const api = useStaffApi();
-  const input = useRef<HTMLInputElement>(null);
   const locked = useRef(false);
   const [image, setImage] = useState<{ url: string; data: string }>();
   const [error, setError] = useState("");
@@ -281,21 +288,18 @@ function GymQr({ gym, url, onRotate }: { gym: string; url: string; onRotate: (ur
     finally { locked.current = false; setBusy(false); }
   }
 
-  async function copy() {
-    try { await navigator.clipboard.writeText(url); setNotice("URL copiada."); }
-    catch { input.current?.focus(); input.current?.select(); }
-  }
-
   return <section className="admin-panel print-card">
     <h2>Ingreso a {gym}</h2>
-    <label className="entry-tools">URL de asistencia<input readOnly value={url} ref={input} /></label>
+    <label className="entry-tools">URL de asistencia<div className="url-copy-row"><input readOnly value={url} />
+      <CopyButton value={url} aria-label="Copiar URL de asistencia" title="Copiar URL" />
+      <a className="button button-secondary" href={url} target="_blank" rel="noopener noreferrer" aria-label="Abrir URL de asistencia"><ExternalLink size={17} /></a>
+    </div></label>
     {error && <Notice>{error}</Notice>}
     {notice && <Notice kind="success">{notice}</Notice>}
     {qr && <img className="qr-image" src={qr} height={244} width={244} alt={`Código QR de asistencia de ${gym}`} />}
     <div className="staff-key-actions entry-tools">
       <button className="button button-primary" type="button" disabled={busy} onClick={() => void generate(false)}>Generar QR</button>
       <button className="button button-secondary" type="button" disabled={busy} onClick={() => void generate(true)}>Regenerar QR</button>
-      <button className="button button-secondary" type="button" disabled={busy} onClick={() => void copy()}>Copiar URL</button>
       {qr && <button className="button button-secondary" type="button" disabled={busy} onClick={() => window.print()}><Printer size={19} /> Imprimir QR</button>}
     </div>
   </section>;

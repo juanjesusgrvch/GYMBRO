@@ -1,11 +1,12 @@
 import type { Timestamp } from "firebase-admin/firestore";
-import type { RoutineIcon, RoutineLevel } from "./routine-options";
+import type { RoutineIcon, RoutineLevel, TrainingBlock } from "./routine-options";
 import type { GymLinks } from "./gym-links";
 
 export type DateOnly = `${number}-${number}-${number}`;
 export type RenewalDays = 1 | 7 | 30;
 
 export type UserRole = "developer" | "admin" | "instructor" | "client";
+export interface TrainingPreferences { level: RoutineLevel; blocks: TrainingBlock[] }
 
 export interface UserIdentity {
   id: string;
@@ -19,12 +20,14 @@ export interface User extends UserIdentity {
   homeCode?: string;
   name: string;
   gender: string | null;
-  age: number;
+  age?: number;
+  dateOfBirth?: DateOnly | null;
   birthYear?: number;
   currentWeight: number | null;
   service?: string;
   promotion?: string | null;
   paymentExpiryDate: DateOnly | null;
+  trainingPreferences?: TrainingPreferences;
 }
 
 export interface ExerciseVariant {
@@ -155,7 +158,14 @@ export interface WorkoutRecordRow {
   id: string;
   routineName: string;
   date: string;
-  sets: RecordedSet[];
+  sets: (RecordedSet | IncompleteRecordedSet)[];
+}
+
+export interface IncompleteRecordedSet {
+  exerciseId: string;
+  variantId: string;
+  slotId?: string;
+  incomplete: true;
 }
 
 export interface WorkoutHistoryPage {
@@ -176,7 +186,7 @@ export interface VariantProgress {
 export interface HomeData {
   gym: Gym;
   links: GymLinks;
-  user: Pick<User, "name" | "age" | "currentWeight" | "paymentExpiryDate">;
+  user: Pick<User, "name" | "age" | "currentWeight" | "paymentExpiryDate" | "trainingPreferences">;
   today: DateOnly;
   membershipStatus: "active" | "expiring" | "expired" | "unregistered";
   attendanceToday: boolean;
@@ -226,7 +236,8 @@ export interface EnrollmentPayment {
 
 export interface EnrollmentDraft {
   name: string;
-  birthYear: string;
+  dateOfBirth?: string;
+  birthYear?: string;
   gender: string;
   pin: string;
   source: EnrollmentPayment["source"];
@@ -304,7 +315,7 @@ export interface MemberRosterPage {
 }
 
 export interface MemberDetail {
-  member: Pick<User, "id" | "name" | "paymentExpiryDate"> & Partial<Pick<User, "age" | "birthYear" | "gender" | "homeCode">>;
+  member: Pick<User, "id" | "name" | "paymentExpiryDate"> & Partial<Pick<User, "age" | "dateOfBirth" | "birthYear" | "gender" | "homeCode">>;
   routines: Routine[];
   canRevealPin: boolean;
   history?: { visits: string[]; payments: CollectionEntry[]; next: number | null };

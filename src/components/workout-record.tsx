@@ -9,6 +9,7 @@ import { seriesUnit } from "@/lib/routine-options";
 import { allowsWeight } from "@/lib/workout-sets";
 import { DashboardDialog, localDate } from "./dashboard-fields";
 import { ExerciseOptions } from "./exercise-options";
+import { ExerciseMediaImage } from "./exercise-media-image";
 import { formatWeight, Loading, Notice } from "./shared";
 
 type DraftSet = { weight: string; reps: string; variantId: string };
@@ -30,6 +31,7 @@ export function WorkoutRecordDialog({ api, routine, catalog, record, staffUid, c
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
+  const [exercisePreview, setExercisePreview] = useState<{ exercise: CatalogExercise; variantId: string }>();
   const pending = useRef(false);
   const routineId = routine?.id;
 
@@ -60,7 +62,8 @@ export function WorkoutRecordDialog({ api, routine, catalog, record, staffUid, c
 
   const plan = data?.routine ?? routine;
   const exercises = data?.exercises ?? catalog ?? [];
-  return <DashboardDialog title={plan?.routineName ?? "Registro de entrenamiento"} close={() => { if (!busy) close(); }}>
+  return <>
+  <DashboardDialog title={plan?.routineName ?? "Registro de entrenamiento"} close={() => { if (!busy) close(); }}>
     {loading && <Loading />}
     {error && <Notice>{error}</Notice>}
     {error && !data && <button className="button button-secondary" type="button" onClick={() => {
@@ -72,9 +75,10 @@ export function WorkoutRecordDialog({ api, routine, catalog, record, staffUid, c
         onClick={() => record ? setEditing(true) : void start()}>
         {busy ? "Abriendo…" : record ? "Editar registro" : "Registrar entrenamiento"}
       </button>}
-      <WorkoutPlan routine={plan} catalog={exercises} sets={data?.workout.series} />
+      <WorkoutPlan routine={plan} catalog={exercises} sets={data?.workout.series} openExercise={(exercise, variantId) => setExercisePreview({ exercise, variantId })} />
     </>}
     {editing && data && <WorkoutRows data={data} api={api} staffUid={staffUid} onBusy={setBusy}
+      openExercise={(exercise, variantId) => setExercisePreview({ exercise, variantId })}
       cancel={data.workout.finished ? () => setEditing(false) : undefined}
       onSaved={(workout) => {
         setData({ ...data, workout });
@@ -82,36 +86,62 @@ export function WorkoutRecordDialog({ api, routine, catalog, record, staffUid, c
         saved();
         if (!record) close();
       }} />}
-  </DashboardDialog>;
+  </DashboardDialog>
+  {exercisePreview && <ExerciseQuickView exercise={exercisePreview.exercise} variantId={exercisePreview.variantId}
+    close={() => setExercisePreview(undefined)} />}
+  </>;
 }
 
-function ExerciseHeading({ item, exercise, variantId }: { item: RoutineExercise; exercise?: CatalogExercise; variantId?: string }) {
+function ExerciseHeading({ item, exercise, variantId, openExercise }: {
+  item: RoutineExercise; exercise?: CatalogExercise; variantId?: string;
+  openExercise: (exercise: CatalogExercise, variantId: string) => void;
+}) {
   const variant = exercise?.variants.find((entry) => entry.variantId === (variantId ?? item.defaultVariantId));
   return <header className="editor workout-item-heading">
-    <h3>{exercise?.name ?? item.nameSnapshot}</h3>
+    {exercise ? <button className="workout-exercise-open" type="button" onClick={() => openExercise(exercise, variant?.variantId ?? item.defaultVariantId)}>
+      <ExerciseMediaImage referenceId={variant?.mediaReferenceId ?? exercise.mediaReferenceId} src={variant?.iconUrl ?? exercise.iconUrl}
+        alt={exercise.name} className="workout-exercise-thumb" />
+      <strong>{exercise.name}</strong>
+    </button> : <h3>{item.nameSnapshot}</h3>}
     {variant && <p>{variantLabel(variant)}</p>}
     <p className="muted">{item.targetSets} series{item.setGoal && ` × ${item.setGoal}`}
       {!!item.restSeconds && ` · Descanso de ${item.restSeconds} s`}</p>
   </header>;
 }
 
-function WorkoutPlan({ routine, catalog, sets }: { routine: Routine; catalog: CatalogExercise[]; sets?: RecordedSet[] }) {
+function WorkoutPlan({ routine, catalog, sets, openExercise }: {
+  routine: Routine; catalog: CatalogExercise[]; sets?: RecordedSet[]; openExercise: (exercise: CatalogExercise, variantId: string) => void;
+}) {
   return <div className="editor">{routine.exercises.map((item) => {
     const exercise = catalog.find(({ id }) => id === item.baseExerciseId) ?? item.exerciseSnapshot;
     const rows = sets?.filter((set) => set.exerciseId === item.baseExerciseId && set.slotId === item.slotId);
     return <section className="workout-item editor" key={slotKey(item)}>
-      <ExerciseHeading item={item} exercise={exercise} />
-      {rows && (rows.length ? <ol className="series-list">{rows.map((set, index) => {
+      <ExerciseHeading item={item} exercise={exercise} variantId={item.defaultVariantId} openExercise={openExercise} />
+      {rows && <ol className="series-list">{Array.from({ length: Math.max(item.targetSets, rows.length) }, (_, index) => {
+        const set = rows[index];
+        if (!set) return <li className="series-incomplete" key={index}><span>Serie {index + 1}</span><strong>Faltan datos</strong></li>;
         const variant = exercise?.variants.find(({ variantId }) => variantId === set.variantId);
-        return <li key={index}><span>Serie {index + 1}{variant && ` · ${variantLabel(variant)}`}</span><strong>{setLabel(set)}</strong></li>;
-      })}</ol> : <p className="muted">Sin series registradas.</p>)}
+        return <li key={index}><span>Serie {index + 1}{variant && " ? " + variantLabel(variant)}</span><strong>{setLabel(set)}</strong></li>;
+      })}</ol>}
     </section>;
   })}</div>;
 }
 
-function WorkoutRows({ data, api, staffUid, onBusy, onSaved, cancel }: {
+function ExerciseQuickView({ exercise, variantId, close }: { exercise: CatalogExercise; variantId: string; close: () => void }) {
+  const variant = exercise.variants.find((entry) => entry.variantId === variantId);
+  return <DashboardDialog title={exercise.name} close={close}>
+    <div className="workout-exercise-preview-detail">
+      <ExerciseMediaImage referenceId={variant?.mediaReferenceId ?? exercise.mediaReferenceId}
+        src={variant?.iconUrl ?? exercise.iconUrl} alt={`Demostración de ${exercise.name}`} className="workout-exercise-preview-gif" />
+      <div><strong>{variant ? variantLabel(variant) : "Ejercicio"}</strong>
+        {exercise.techniqueRecommendation && <p>{exercise.techniqueRecommendation}</p>}</div>
+    </div>
+  </DashboardDialog>;
+}
+
+function WorkoutRows({ data, api, staffUid, onBusy, onSaved, cancel, openExercise }: {
   data: TrainingData; api: typeof request; staffUid?: string; onBusy: (value: boolean) => void;
-  onSaved: (workout: WorkoutLog) => void; cancel?: () => void;
+  onSaved: (workout: WorkoutLog) => void; cancel?: () => void; openExercise: (exercise: CatalogExercise, variantId: string) => void;
 }) {
   const workout = data.workout;
   const revision = workout.revision ?? 0;
@@ -121,7 +151,8 @@ function WorkoutRows({ data, api, staffUid, onBusy, onSaved, cancel }: {
       const rows = workout.series.filter((set) => set.exerciseId === item.baseExerciseId && item.slotId === set.slotId)
         .map((set) => ({ variantId: set.variantId, weight: String(set.weight), reps: String(set.reps) }));
       const empty = { variantId: item.defaultVariantId, weight: "", reps: "" };
-      return [slotKey(item), rows.length ? rows : [empty]];
+      while (rows.length < item.targetSets) rows.push({ ...empty });
+      return [slotKey(item), rows];
     }));
     try {
       const raw = sessionStorage.getItem(key);
@@ -148,10 +179,11 @@ function WorkoutRows({ data, api, staffUid, onBusy, onSaved, cancel }: {
       for (const row of draft[slotKey(item)]) {
         const variant = exercise?.variants.find(({ variantId }) => variantId === row.variantId);
         const weighted = exercise && allowsWeight(exercise, variant);
-        if (!row.reps && (!weighted || !row.weight)) continue;
+        if (!row.reps && !row.weight) continue;
         const reps = Number(row.reps);
         const weight = weighted ? Number(row.weight.replace(",", ".")) : 0;
-        if (!variant || !Number.isInteger(reps) || reps < 1 || reps > 1000 || !Number.isFinite(weight) || weight < 0 || weight > 1500) {
+        if (!variant || !Number.isInteger(reps) || reps < 1 || reps > 1000 || (weighted && !row.weight)
+          || !Number.isFinite(weight) || weight < 0 || weight > 1500) {
           setError(`Revisá las series de ${item.nameSnapshot}.`);
           return;
         }
@@ -178,7 +210,7 @@ function WorkoutRows({ data, api, staffUid, onBusy, onSaved, cancel }: {
     {data.routine.exercises.map((item) => {
       const exercise = data.exercises.find(({ id }) => id === item.baseExerciseId);
       return exercise && <WorkoutExerciseRows key={slotKey(item)} exercise={exercise} item={item}
-        rows={draft[slotKey(item)]} change={(rows) => change(item, rows)} busy={busy} />;
+        rows={draft[slotKey(item)]} change={(rows) => change(item, rows)} busy={busy} openExercise={openExercise} />;
     })}
     {error && <Notice>{error}</Notice>}
     <div className="staff-key-actions">
@@ -188,19 +220,24 @@ function WorkoutRows({ data, api, staffUid, onBusy, onSaved, cancel }: {
   </form>;
 }
 
-function WorkoutExerciseRows({ exercise, item, rows, change, busy }: {
+function WorkoutExerciseRows({ exercise, item, rows, change, busy, openExercise }: {
   exercise: CatalogExercise; item: RoutineExercise; rows: DraftSet[]; change: (rows: DraftSet[]) => void; busy: boolean;
+  openExercise: (exercise: CatalogExercise, variantId: string) => void;
 }) {
   const selected = rows[0]?.variantId ?? item.defaultVariantId;
   const unit = seriesUnit(item.setGoal);
-  const completed = rows.filter(({ reps }) => Number(reps) > 0).length;
+  const completed = rows.filter((row) => {
+    const variant = exercise.variants.find((entry) => entry.variantId === row.variantId);
+    return Number(row.reps) > 0 && (!allowsWeight(exercise, variant) || Boolean(row.weight));
+  }).length;
+  const [hideExtraNotice, setHideExtraNotice] = useState(false);
   const empty = { weight: "", reps: "", variantId: selected };
   function update(index: number, patch: Partial<DraftSet>) {
     change(rows.map((row, position) => position === index ? { ...row, ...patch } : row));
   }
 
   return <fieldset className="workout-item editor" disabled={busy}>
-    <ExerciseHeading item={item} exercise={exercise} variantId={selected} />
+    <ExerciseHeading item={item} exercise={exercise} variantId={selected} openExercise={openExercise} />
     {exercise.variants.length > 1 && <ExerciseOptions exercise={exercise} value={selected} onChange={(variantId) =>
       change(rows.map((row) => ({ ...row, variantId })))} />}
     {rows.map((row, index) => {
@@ -225,10 +262,16 @@ function WorkoutExerciseRows({ exercise, item, rows, change, busy }: {
         </button>}
       </div>;
     })}
+    {rows.length > item.targetSets && !hideExtraNotice && <div className="workout-extra-series-notice" role="status">
+      <span>Superaste las {item.targetSets} series pautadas. Puedes continuar y guardar mas.</span>
+      <button type="button" aria-label="Ocultar aviso" onClick={() => setHideExtraNotice(true)}>×</button>
+    </div>}
     <div className="staff-key-actions">
-      <button className="button button-secondary" type="button" disabled={rows.length >= item.targetSets}
-        onClick={() => change([...rows, { ...(rows[0] ?? empty) }])}><Plus size={16} /> Agregar serie</button>
-      <small className="muted">{completed} de {item.targetSets} series para el historial del ejercicio</small>
+      <button className="button button-secondary" type="button" disabled={rows.length >= 40}
+        onClick={() => { setHideExtraNotice(false); change([...rows, { ...(rows[0] ?? empty) }]); }}><Plus size={16} /> Agregar serie</button>
+      <small className={completed < item.targetSets ? "workout-missing-count" : "muted"}>
+        {completed} de {item.targetSets} series completas{completed < item.targetSets ? ` - Faltan ${item.targetSets - completed} datos` : ""}
+      </small>
     </div>
   </fieldset>;
 }

@@ -6,6 +6,8 @@ export const routineIcons = [
 export type RoutineIcon = typeof routineIcons[number];
 export const routineLevels = ["Básico", "Intermedio", "Avanzado"] as const;
 export type RoutineLevel = typeof routineLevels[number];
+export const trainingBlocks = ["Empuje", "Tracción", "Piernas", "Core", "Cardio"] as const;
+export type TrainingBlock = typeof trainingBlocks[number];
 
 export function normalizeRoutineLabel(value: string) {
   return value.trim().normalize("NFD").replace(/\p{Diacritic}/gu, "")

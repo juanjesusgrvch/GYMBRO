@@ -7,6 +7,7 @@ import type { CatalogExercise, ExerciseMediaReference } from "@/lib/models";
 import { DashboardDialog } from "./dashboard-fields";
 import { ExerciseMediaImage } from "./exercise-media-image";
 import { Notice } from "./shared";
+import { HaloSelectField } from "./ui/halo-select-field";
 
 const collator = new Intl.Collator("es", { sensitivity: "base" });
 const aliases: [string[], string[]][] = [
@@ -137,14 +138,10 @@ export function ExerciseMediaPicker({ exercise, api, refresh }: {
     {notice && <Notice kind="success">{notice}</Notice>}
     {open && <DashboardDialog title={`Imagen · ${exercise.name}`} close={closePicker}>
       <div className="exercise-media-dialog">
-        {exercise.variants.length > 1 && <label className="exercise-media-variant">Aplicar vista previa a
-          <select value={variantId} onChange={(event) => { setVariantId(event.target.value); setSelectedId(""); setPage(1); }}>
-            {exercise.variants.map((item) => <option key={item.variantId} value={item.variantId}>
-              {assignedImages[item.variantId] || item.mediaReferenceId || item.iconUrl ? "✓ " : ""}
-              {item.variantName}{item.implement ? ` · ${item.implement}` : ""}
-            </option>)}
-          </select>
-        </label>}
+        {exercise.variants.length > 1 && <HaloSelectField label="Aplicar vista previa a" value={variantId}
+          onChange={(next) => { setVariantId(next); setSelectedId(""); setPage(1); }}
+          options={exercise.variants.map((item) => ({ value: item.variantId,
+            label: `${assignedImages[item.variantId] || item.mediaReferenceId || item.iconUrl ? "✓ " : ""}${item.variantName}${item.implement ? ` · ${item.implement}` : ""}` }))} />}
         <label className="exercise-media-search"><Search size={18} aria-hidden />
           <input type="search" autoFocus value={query} onChange={(event) => { setQuery(event.target.value); setPage(1); setSelectedId(""); }}
             placeholder={`Buscar imágenes y GIF para ${variant?.variantName ?? exercise.name}`} aria-label="Buscar imágenes y GIF de referencia" />

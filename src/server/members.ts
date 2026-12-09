@@ -1,8 +1,8 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { defaultGymId } from "@/lib/access";
-import { Timestamp } from "firebase-admin/firestore";
-import type { HomeData, Routine, TrainingPlan, User } from "@/lib/models";
-import { addCalendarDays, gymDate, isExpired, renewUntil } from "@/lib/rules";
+import { FieldValue, Timestamp } from "firebase-admin/firestore";
+import type { HomeData, Routine, TrainingPlan, TrainingPreferences, User } from "@/lib/models";
+import { addCalendarDays, ageFromBirthDate, gymDate, isExpired, renewUntil } from "@/lib/rules";
 import { RequestError } from "./errors";
 import { db } from "./firebase";
 import { gymCollection, requireGym, validateQr } from "./gyms";
@@ -13,7 +13,7 @@ import { listExercises } from "./exercises";
 import { revealPin, sealPin } from "./pin-vault";
 import { generateHomeCode, HomeCodeCollisionError, reserveHomeCode, validHomeCode } from "./home-codes";
 
-type MemberInput = Pick<User, "loginId"> & Partial<Pick<User, "name" | "gender" | "age" | "birthYear" | "currentWeight" | "service" | "promotion">> & {
+type MemberInput = Pick<User, "loginId"> & Partial<Pick<User, "name" | "gender" | "age" | "birthYear" | "dateOfBirth" | "currentWeight" | "service" | "promotion">> & {
   id?: string;
   pin?: string;
 };
@@ -55,7 +55,11 @@ export async function saveMember({ id, pin, ...profile }: MemberInput, gymId = d
         const homeCode = hasCode ? storedCode : candidate;
         if (!hasCode) await reserveHomeCode(tx, homeCode, memberId, gymId);
         const personId = current.get("personId") as string | undefined ?? memberId;
-        tx.set(member, { ...profile, id: memberId, personId, role: "client", gymId, homeCode,
+        const storedProfile: Record<string, unknown> = { ...profile };
+        if (profile.dateOfBirth === null && current.exists) {
+          Object.assign(storedProfile, { age: FieldValue.delete(), birthYear: FieldValue.delete() });
+        }
+        tx.set(member, { ...storedProfile, id: memberId, personId, role: "client", gymId, homeCode,
           paymentExpiryDate: current.get("paymentExpiryDate") ?? null }, { merge: true });
         if (gymId !== defaultGymId) {
           tx.set(store.collection("users").doc(memberId), { id: memberId, personId, role: "client", gymId }, { merge: true });
@@ -99,14 +103,15 @@ export async function memberAccount(uid: string, gymId = defaultGymId) {
   const encrypted = credential.get("sealedPin");
   return {
     name: profile.name,
+    dateOfBirth: profile.dateOfBirth ?? null,
     homeCode: profile.homeCode,
     pin: typeof encrypted === "string" && credential.get("uid") === uid ? revealPin(encrypted, gymId, uid) : null,
   };
 }
 
-export async function saveMemberAccount(uid: string, gymId: string, name: string, pin: string) {
+export async function saveMemberAccount(uid: string, gymId: string, name: string, pin: string, dateOfBirth?: User["dateOfBirth"]) {
   const profile = await member(uid, gymId);
-  await saveMember({ id: uid, loginId: profile.loginId, name, pin }, gymId);
+  await saveMember({ id: uid, loginId: profile.loginId, name, pin, ...(dateOfBirth !== undefined ? { dateOfBirth } : {}) }, gymId);
   return memberAccount(uid, gymId);
 }
 
@@ -128,7 +133,7 @@ export async function archiveMember(gymId: string, uid: string) {
 
 export async function home(uid: string, gymId = defaultGymId): Promise<HomeData> {
   const today = gymDate();
-  const { name, age, birthYear, currentWeight = null, paymentExpiryDate = null } = await member(uid, gymId);
+  const { name, age, birthYear, dateOfBirth, currentWeight = null, paymentExpiryDate = null, trainingPreferences } = await member(uid, gymId);
   const [routines, attendance, exercises, gym, links] = await Promise.all([
     gymCollection(gymId, "routines").where("userId", "==", uid).get(),
     gymCollection(gymId, "attendanceLogs").doc(`${uid}_${today}`).get(),
@@ -144,7 +149,7 @@ export async function home(uid: string, gymId = defaultGymId): Promise<HomeData>
   return {
     gym,
     links,
-    user: { name, age: birthYear ? Number(today.slice(0, 4)) - birthYear : age, currentWeight, paymentExpiryDate },
+    user: { name, age: dateOfBirth ? ageFromBirthDate(dateOfBirth, today) : birthYear ? Number(today.slice(0, 4)) - birthYear : age, currentWeight, paymentExpiryDate, trainingPreferences },
     today,
     membershipStatus,
     attendanceToday: attendance.exists,
@@ -152,6 +157,14 @@ export async function home(uid: string, gymId = defaultGymId): Promise<HomeData>
     routines: routines.docs.map((doc) => doc.data() as Routine)
       .sort((a, b) => a.routineName.localeCompare(b.routineName, "es")),
   };
+}
+
+export async function saveTrainingPreferences(uid: string, gymId: string, preferences: TrainingPreferences) {
+  const ref = gymCollection(gymId, "users").doc(uid);
+  const profile = await ref.get();
+  if (!profile.exists || profile.get("archived") === true) throw new RequestError(404, "Socio inexistente.");
+  await ref.update({ trainingPreferences: preferences });
+  return preferences;
 }
 
 export async function memberAttendance(uid: string, gymId: string) {

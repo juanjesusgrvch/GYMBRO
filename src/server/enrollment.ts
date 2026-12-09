@@ -94,8 +94,8 @@ export async function reservePin(gymId: string, ticketId: string) {
   throw new RequestError(409, "No pudimos generar un PIN libre. Volvé a intentar.");
 }
 
-export async function closeTicket(gymId: string, ticketId: string, profile: { name: string; age: number; birthYear: number;
-  gender: User["gender"]; pin: string; payment: EnrollmentPayment }) {
+export async function closeTicket(gymId: string, ticketId: string, profile: { name: string; age?: number; birthYear?: number;
+  dateOfBirth?: User["dateOfBirth"]; gender: User["gender"]; pin: string; payment: EnrollmentPayment }) {
   const { pin, payment, ...details } = profile;
   const now = new Date();
   const paidOn = payment.paidOn ?? gymDate(now);

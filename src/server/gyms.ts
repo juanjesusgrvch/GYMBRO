@@ -193,26 +193,21 @@ export async function provisionStaff(gymId: string, role: Exclude<StaffRole, "de
   if (account) {
     const claims = account.customClaims;
     const legacyOwner = role === "admin" && gymId === defaultGymId && claims?.admin === true && claims.role === undefined;
-    if (!legacyOwner) {
-      const sameAccess = claims?.role === role && claims.gymId === gymId;
-      throw new RequestError(409, sameAccess
-        ? "Esta cuenta ya existe. Usá Cambiar clave junto al acceso."
-        : "Ese correo ya pertenece a otra cuenta. Usá un correo distinto.");
+    const sameAccess = claims?.role === role && claims.gymId === gymId;
+    const unassigned = claims?.role === undefined && claims?.admin !== true
+      && claims?.member !== true && claims?.qr !== true && claims?.homeAccess !== true;
+    if (!legacyOwner && !sameAccess && !unassigned) {
+      throw new RequestError(409, "Ese correo ya tiene otro acceso en GYMPRO. Usá un correo distinto.");
+    }
+    if (sameAccess && (await gymCollection(gymId, "staffAccounts").doc(account.uid).get()).exists) {
+      throw new RequestError(409, "Esta cuenta ya existe. Usá Cambiar clave junto al acceso.");
     }
   }
   await reserveStaffKey(email, password);
   const user = account ?? await auth.createUser({ email, password, disabled: true });
   const identity = db().collection("users").doc(user.uid);
   const directory = gymCollection(gymId, "staffAccounts").doc(user.uid);
-  const owner = role === "admin" ? gymCollection(gymId, "staffSettings").doc("owner") : null;
   try {
-    if (owner) await db().runTransaction(async (tx) => {
-      const record = await tx.get(owner);
-      if (record.exists && record.get("email") !== email) {
-        throw new RequestError(409, "Este gimnasio ya tiene una cuenta de dueño.");
-      }
-      if (!record.exists) tx.create(owner, { email, uid: user.uid });
-    });
     if (account) {
       await auth.updateUser(user.uid, { password });
       await auth.revokeRefreshTokens(user.uid);
@@ -222,14 +217,11 @@ export async function provisionStaff(gymId: string, role: Exclude<StaffRole, "de
     batch.set(directory, { email, role });
     batch.set(identity, { id: user.uid, role, gymId }, { merge: true });
     await batch.commit();
-    if (!account) await auth.updateUser(user.uid, { disabled: false });
+    if (!account || account.disabled) await auth.updateUser(user.uid, { disabled: false });
   } catch (error) {
     if (!account) {
       await Promise.allSettled([
-        auth.deleteUser(user.uid), directory.delete(), identity.delete(), owner && db().runTransaction(async (tx) => {
-          const record = await tx.get(owner);
-          if (record.get("uid") === user.uid) tx.delete(owner);
-        }),
+        auth.deleteUser(user.uid), directory.delete(), identity.delete(),
       ]);
     }
     throw error;

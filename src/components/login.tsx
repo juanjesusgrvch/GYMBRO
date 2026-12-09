@@ -8,6 +8,8 @@ import { staffRole } from "@/lib/access";
 import { errorMessage } from "@/lib/api";
 import { auth } from "@/lib/firebase.js";
 import { Brand, Loading, Notice } from "./shared";
+import { HaloField, HaloFieldContent, HaloFieldLabel } from "./ui/halo-field";
+import { HaloInput } from "./ui/halo-input";
 
 export function Login() {
   const [busy, setBusy] = useState(false);
@@ -52,22 +54,19 @@ export function Login() {
       <div className="login-content">
         <h1>Acceso del equipo</h1>
         <form className="login-form" method="post" onSubmit={submit}>
-          <label>Correo electrónico
-            <span className="input-icon"><Mail size={18} aria-hidden />
-              <input name="username" type="email" autoComplete="username" autoCapitalize="none"
-                spellCheck={false} required />
-            </span>
-          </label>
+          <HaloField className="login-halo-field"><HaloFieldLabel htmlFor="staff-username">Correo electrónico</HaloFieldLabel>
+            <HaloFieldContent><HaloInput id="staff-username" name="username" type="email" autoComplete="username"
+              autoCapitalize="none" spellCheck={false} required leadingSlot={<Mail size={18} aria-hidden />} /></HaloFieldContent>
+          </HaloField>
           <div className="login-password-field">
-            <label htmlFor="staff-password">Clave</label>
-            <span className="input-icon"><KeyRound size={18} aria-hidden />
-              <input id="staff-password" name="password" type={showPassword ? "text" : "password"}
-                autoComplete="current-password" maxLength={128} required />
-              <button className="password-toggle" type="button" aria-label={showPassword ? "Ocultar clave" : "Mostrar clave"}
-                aria-pressed={showPassword} onClick={() => setShowPassword((visible) => !visible)}>
-                {showPassword ? <EyeOff size={19} aria-hidden /> : <Eye size={19} aria-hidden />}
-              </button>
-            </span>
+            <HaloField className="login-halo-field"><HaloFieldLabel htmlFor="staff-password">Clave</HaloFieldLabel>
+              <HaloFieldContent><HaloInput id="staff-password" name="password" type={showPassword ? "text" : "password"}
+                autoComplete="current-password" maxLength={128} required leadingSlot={<KeyRound size={18} aria-hidden />}
+                trailingSlot={<button className="password-toggle" type="button" aria-label={showPassword ? "Ocultar clave" : "Mostrar clave"}
+                  aria-pressed={showPassword} onClick={() => setShowPassword((visible) => !visible)}>
+                  {showPassword ? <EyeOff size={19} aria-hidden /> : <Eye size={19} aria-hidden />}
+                </button>} /></HaloFieldContent>
+            </HaloField>
           </div>
           {error && <Notice>{error}</Notice>}
           <button className="button button-primary login-submit" type="submit" disabled={busy}>

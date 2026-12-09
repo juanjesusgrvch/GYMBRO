@@ -3,15 +3,17 @@
 import { Eye, EyeOff, UserRound } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { api as request, errorMessage } from "@/lib/api";
+import { gymDate } from "@/lib/rules";
 import { DashboardDialog } from "./dashboard-fields";
 import { Loading, Notice } from "./shared";
 
-type MemberAccount = { name: string; homeCode: string; pin: string | null };
+type MemberAccount = { name: string; dateOfBirth: string | null; homeCode: string; pin: string | null };
 
 export function MemberProfile({ api = request }: { api?: typeof request }) {
   const [open, setOpen] = useState(false);
   const [account, setAccount] = useState<MemberAccount>();
   const [name, setName] = useState("");
+  const [dateOfBirth, setDateOfBirth] = useState("");
   const [pin, setPin] = useState("");
   const [showPin, setShowPin] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -25,6 +27,7 @@ export function MemberProfile({ api = request }: { api?: typeof request }) {
       if (!active) return;
       setAccount(result);
       setName(result.name);
+      setDateOfBirth(result.dateOfBirth ?? "");
       setPin(result.pin ?? "");
     }).catch((reason) => { if (active) setError(errorMessage(reason)); });
     return () => { active = false; };
@@ -35,9 +38,10 @@ export function MemberProfile({ api = request }: { api?: typeof request }) {
     setBusy(true);
     setError("");
     try {
-      const result = await api<MemberAccount>("member-account-save", { name, pin });
+      const result = await api<MemberAccount>("member-account-save", { name, pin, dateOfBirth });
       setAccount(result);
       setName(result.name);
+      setDateOfBirth(result.dateOfBirth ?? "");
       setPin(result.pin ?? "");
       setOpen(false);
     } catch (reason) {
@@ -56,6 +60,8 @@ export function MemberProfile({ api = request }: { api?: typeof request }) {
       {account && <form className="editor" onSubmit={(event) => void save(event)}>
         <label>Nombre de usuario<input value={name} onChange={(event) => setName(event.target.value)}
           maxLength={100} autoComplete="name" required /></label>
+        <label>Fecha de nacimiento (opcional)<input type="date" max={gymDate()}
+          value={dateOfBirth} onChange={(event) => setDateOfBirth(event.target.value)} /></label>
         <label>Código personal · no editable<input value={account.homeCode} readOnly /></label>
         <div className="member-pin-field">
           <label htmlFor="member-account-pin">PIN · 4 a 12 números</label>

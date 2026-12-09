@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { errorMessage } from "@/lib/api";
 import {
   isGoogleMapsUrl, maxReviewBackgroundBytes, maxReviewSourceBytes, type ReviewSettings,
 } from "@/lib/reviews";
 import { Loading, Notice } from "./shared";
 import { useStaffApi } from "./staff-access";
+import { CopyButton } from "./ui/copy-button";
 
 const allowedFormats = ["image/jpeg", "image/png", "image/webp"];
 
@@ -75,7 +76,6 @@ function ReviewEditor({ onSaved }: { onSaved?: (settings: ReviewSettings) => voi
   const [checking, setChecking] = useState(false);
   const [notice, setNotice] = useState<{ ok: boolean; text: string }>();
   const [attempt, setAttempt] = useState(0);
-  const nfcLink = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     let mounted = true;
@@ -136,18 +136,6 @@ function ReviewEditor({ onSaved }: { onSaved?: (settings: ReviewSettings) => voi
     }
   }
 
-  async function copyLink() {
-    if (!settings) return;
-    try {
-      await navigator.clipboard.writeText(settings.pageUrl);
-      setNotice({ ok: true, text: "Enlace para el NFC copiado." });
-    } catch {
-      nfcLink.current?.focus();
-      nfcLink.current?.select();
-      setNotice({ ok: false, text: "Seleccionamos el enlace para que lo copies." });
-    }
-  }
-
   if (!settings) return notice ? <div className="editor">
     <Notice>{notice.text}</Notice>
     <button className="button button-secondary" type="button" onClick={() => {
@@ -184,10 +172,12 @@ function ReviewEditor({ onSaved }: { onSaved?: (settings: ReviewSettings) => voi
       </button>
     </form>
     <div className="editor">
-      <label>Enlace para el tag NFC<input ref={nfcLink} value={settings.pageUrl} readOnly /></label>
+      <label>Enlace para el tag NFC<div className="url-copy-row"><input value={settings.pageUrl} readOnly />
+        <CopyButton value={settings.pageUrl} aria-label="Copiar enlace NFC" title="Copiar enlace" />
+        <a className="button button-secondary" href={settings.pageUrl} target="_blank" rel="noopener noreferrer" aria-label="Abrir página de reseñas">Abrir</a>
+      </div></label>
       <div className="review-settings-actions">
-        {settings.mapsUrl && <a className="button button-secondary" href={settings.pageUrl} target="_blank" rel="noopener noreferrer">Ver página</a>}
-        <button className="button button-quiet" type="button" onClick={() => void copyLink()}>Copiar enlace NFC</button>
+        {settings.mapsUrl && <a className="button button-secondary" href={settings.mapsUrl} target="_blank" rel="noopener noreferrer">Google Maps</a>}
       </div>
     </div>
     {notice && <Notice kind={notice.ok ? "success" : "error"}>{notice.text}</Notice>}

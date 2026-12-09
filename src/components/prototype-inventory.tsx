@@ -5,6 +5,9 @@ import { api, errorMessage } from "@/lib/api";
 import type { HostedPrototype, PrototypeInventoryData } from "@/lib/models";
 import type { ReviewSettings } from "@/lib/reviews";
 import { Loading, Notice } from "./shared";
+import { CopyButton } from "./ui/copy-button";
+import { HaloSwitch } from "./ui/halo-switch";
+import { HaloSelectField } from "./ui/halo-select-field";
 
 const kindLabel = { nfc: "Tag NFC", qr: "Código QR" };
 
@@ -98,27 +101,11 @@ export function PrototypeInventory({ gymId }: { gymId: string }) {
 }
 
 function PrototypeLink({ item, published }: { item: HostedPrototype; published: boolean }) {
-  const field = useRef<HTMLInputElement>(null);
-  const [notice, setNotice] = useState("");
-
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(item.publicUrl);
-      setNotice("Enlace fijo copiado.");
-    } catch {
-      field.current?.focus();
-      field.current?.select();
-      setNotice("Copiá el enlace seleccionado.");
-    }
-  }
-
   return <>
-    <label>Enlace fijo<input ref={field} type="url" value={item.publicUrl} readOnly onFocus={(event) => event.currentTarget.select()} /></label>
-    <div className="staff-key-actions">
-      <button className="button button-secondary" type="button" onClick={() => void copy()}>Copiar enlace fijo</button>
-      {published && <a className="button button-quiet" href={item.publicUrl} target="_blank" rel="noopener noreferrer">Probar enlace</a>}
-    </div>
-    {notice && <p className="muted" role="status">{notice}</p>}
+    <label>Enlace fijo<div className="url-copy-row"><input type="url" value={item.publicUrl} readOnly onFocus={(event) => event.currentTarget.select()} />
+      <CopyButton value={item.publicUrl} aria-label="Copiar enlace fijo" title="Copiar enlace" />
+      {published && <a className="button button-secondary" href={item.publicUrl} target="_blank" rel="noopener noreferrer" aria-label="Abrir enlace fijo">Abrir</a>}
+    </div></label>
   </>;
 }
 
@@ -161,13 +148,13 @@ function PrototypeForm({ gymId, item, busy, setBusy, onSaved, onCancel }: {
     {!item && <h3>Registrar prototipo</h3>}
     <div className="editor-grid">
       <label>Nombre<input name="name" maxLength={100} defaultValue={item?.name} required disabled={busy} /></label>
-      <label>Tipo<select name="kind" defaultValue={item?.kind ?? "nfc"} disabled={busy}>
-        <option value="nfc">{kindLabel.nfc}</option>
-        <option value="qr">{kindLabel.qr}</option>
-      </select></label>
+      <HaloSelectField label="Tipo" name="kind" defaultValue={item?.kind ?? "nfc"} disabled={busy} options={[
+        { value: "nfc", label: kindLabel.nfc }, { value: "qr", label: kindLabel.qr },
+      ]} />
     </div>
-    <label className="inline-check"><input type="checkbox" checked={alternative} disabled={busy}
-      onChange={(event) => setAlternative(event.target.checked)} /> Abrir otra URL en lugar de la página de reseñas</label>
+    <div className="inline-check"><span>Abrir otra URL en lugar de la página de reseñas</span>
+      <HaloSwitch checked={alternative} disabled={busy} onCheckedChange={setAlternative} aria-label="Usar una URL alternativa" />
+    </div>
     {alternative && <label>URL alternativa<input type="url" value={customUrl} required maxLength={2048} placeholder="https://"
       onChange={(event) => setCustomUrl(event.target.value)} disabled={busy} /></label>}
     {error && <Notice>{error}</Notice>}

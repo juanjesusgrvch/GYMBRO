@@ -8,6 +8,7 @@ import { formatDate, Loading, Notice } from "./shared";
 import { useStaffApi } from "./staff-access";
 import { RoutineWorkspace } from "./routine-workspace";
 import { ExerciseCatalogPanel } from "./exercise-catalog-panel";
+import { HaloSelectField } from "./ui/halo-select-field";
 
 export function DeveloperMemberPreview() {
   const api = useStaffApi();
@@ -57,19 +58,16 @@ export function DeveloperMemberPreview() {
     setMember(await previewApi<HomeData>("home"));
   }, [previewApi]);
 
-  if (!roster && !error) return <Loading label="Cargando socios locales…" />;
+  if (!roster && !error) return <Loading label="Cargando socios…" />;
   return <section className="developer-member-preview">
     <div className="desk-heading developer-member-select">
       <div><h2>Vista previa del socio</h2><p className="muted">La sesión sigue autenticada como Desarrollo. Esta vista solo cambia la perspectiva.</p></div>
-      <label>Socio local
-        <select value={uid} onChange={(event) => setUid(event.target.value)} disabled={!roster?.users.length}>
-          {!roster?.users.length && <option value="">No hay socios locales</option>}
-          {roster?.users.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
-        </select>
-      </label>
+      {roster?.users.length ? <HaloSelectField label="Socio local" value={uid || roster.users[0].id}
+        onChange={setUid} options={roster.users.map(({ id, name }) => ({ value: id, label: name }))} />
+        : <p className="muted">No hay socios locales.</p>}
     </div>
     {error && <Notice>{error}</Notice>}
-    {roster && !roster.users.length && <Notice kind="warning">No hay socios cargados en este gimnasio del emulador. Creá uno desde Socios y volvé a elegir esta vista.</Notice>}
+    {roster && !roster.users.length && <Notice kind="warning">No hay socios cargados en este gimnasio. Creá uno desde Socios y volvé a elegir esta vista.</Notice>}
     {!member && uid && !error && <Loading label="Cargando el panel del socio…" />}
     {member && <>
       <section className="hero">
@@ -94,7 +92,8 @@ export function DeveloperMemberPreview() {
       </nav>
       {tab === "routines"
         ? <RoutineWorkspace key={`preview-routines-${uid}`} api={previewApi} memberId={uid}
-          data={{ exercises: member.exercises, routines: member.routines, users: [] }} refresh={refreshMember} />
+          data={{ exercises: member.exercises, routines: member.routines, users: [] }} refresh={refreshMember}
+          initialPreferences={member.user.trainingPreferences} persistPreferences={false} />
         : <ExerciseCatalogPanel key={`preview-exercises-${uid}`} api={previewApi} memberId={uid} exercises={member.exercises} />}
     </>}
   </section>;

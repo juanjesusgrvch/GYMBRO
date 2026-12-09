@@ -89,8 +89,7 @@ export async function completedWorkouts(uid: string, gymId: string) {
 
 export async function workoutExerciseIds(uid: string, gymId: string) {
   const workouts = await completedWorkouts(uid, gymId);
-  return [...new Set(workouts.flatMap((workout) =>
-    completedExerciseSets(workout.routineSnapshot, workout.series).map(({ exerciseId }) => exerciseId)))];
+  return [...new Set(workouts.flatMap((workout) => workout.routineSnapshot.exercises.map(({ baseExerciseId }) => baseExerciseId)))];
 }
 
 export async function workoutHistory(uid: string, gymId: string, page: number, exerciseId?: string, variantId?: string): Promise<WorkoutHistoryPage> {
@@ -98,11 +97,22 @@ export async function workoutHistory(uid: string, gymId: string, page: number, e
   let latest: WorkoutSet | null = null;
   let best: WorkoutSet | null = null;
   const rows = workouts.flatMap((workout) => {
-    const sets = exerciseId ? completedExerciseSets(workout.routineSnapshot, workout.series).filter((set) =>
+    const allSets = exerciseId ? completedExerciseSets(workout.routineSnapshot, workout.series).filter((set) =>
       set.exerciseId === exerciseId && (!variantId || set.variantId === variantId)) : [];
+    const sets = exerciseId ? workout.routineSnapshot.exercises
+      .filter((item) => item.baseExerciseId === exerciseId && (!variantId || item.defaultVariantId === variantId
+        || workout.series.some((set) => set.exerciseId === exerciseId && set.slotId === item.slotId && set.variantId === variantId)))
+      .flatMap((item) => {
+        const actual = workout.series.filter((set) => set.exerciseId === exerciseId && set.slotId === item.slotId
+          && (!variantId || set.variantId === variantId));
+        const chosenVariant = variantId ?? actual[0]?.variantId ?? item.defaultVariantId;
+        return [...actual, ...Array.from({ length: Math.max(0, item.targetSets - actual.length) }, () => ({
+          exerciseId, variantId: chosenVariant, ...(item.slotId ? { slotId: item.slotId } : {}), incomplete: true as const,
+        }))];
+      }) : [];
     if (exerciseId && !sets.length) return [];
-    if (sets.length) latest ??= sets.at(-1)!;
-    for (const set of sets) best = nextRecord(best, set);
+    if (allSets.length) latest ??= allSets.at(-1)!;
+    for (const set of allSets) best = nextRecord(best, set);
     return [{ id: workout.id, date: workout.date.toDate().toISOString(), routineName: workout.routineSnapshot.routineName, sets }];
   });
   const pageCount = Math.max(1, Math.ceil(rows.length / 10));
@@ -135,7 +145,7 @@ export async function saveWorkoutRecord(uid: string, { workoutId, rows, revision
         ?? item?.exerciseSnapshot?.variants.find((entry) => entry.variantId === variantId);
       const slot = slotId ?? exerciseId;
       const count = (counts.get(slot) ?? 0) + 1;
-      if (!item || !exercise || !variant || count > item.targetSets) throw new RequestError(400, "Revisá las series y las variantes de la rutina.");
+      if (!item || !exercise || !variant || count > 40) throw new RequestError(400, "Revisá las series y las variantes de la rutina.");
       counts.set(slot, count);
       const unit = seriesUnit(item.setGoal);
       const set = { weight: allowsWeight(exercise, variant) ? weight : 0, reps, ...(unit ? { unit } : {}) };

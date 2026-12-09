@@ -6,6 +6,7 @@ import type { AdminData, MemberDetail, MemberFilters, MemberRosterPage, MemberRo
 import { addCalendarDays } from "@/lib/rules";
 import { errorMessage } from "@/lib/api";
 import { DashboardDialog, MemberFields, localDate, money } from "./dashboard-fields";
+import { HaloSelectField } from "./ui/halo-select-field";
 import { EnrollmentConfirmation, EnrollmentDialog, useEnrollmentDialog } from "./enrollment-dialog";
 import { RoutineEditor } from "./routine-editor";
 import { RoutineHistory } from "./workout-history";
@@ -82,12 +83,12 @@ export function MembersPanel({ role, data, refresh, onEnrollmentChanged, onAssig
       }}>Agregar inscripción</button>
     </div>
     <form className="member-directory-search" role="search" onSubmit={submitSearch}>
-      <label>Buscar por<select value={searchMode} onChange={(event) => {
-        setSearchMode(event.target.value === "pin" ? "pin" : "name");
+      <HaloSelectField label="Buscar por" value={searchMode} options={[{ value: "name", label: "Nombre" }, { value: "pin", label: "PIN" }]} onChange={(value) => {
+        setSearchMode(value === "pin" ? "pin" : "name");
         setTerm("");
         setSearch({});
         setPage(1);
-      }}><option value="name">Nombre</option><option value="pin">PIN</option></select></label>
+      }} />
       <label>{searchMode === "pin" ? "PIN de 4 a 12 dígitos" : "Nombre del socio"}
         <input type={searchMode === "pin" ? "password" : "search"} autoComplete="off"
           maxLength={searchMode === "pin" ? 12 : 100} inputMode={searchMode === "pin" ? "numeric" : "search"}
@@ -111,7 +112,7 @@ export function MembersPanel({ role, data, refresh, onEnrollmentChanged, onAssig
     {!roster && !error && <Loading />}
     {roster && (roster.rows.length ? <>
       <ol className="member-directory ticket-list" start={first} key={roster.page} aria-label="Listado de socios">
-        {roster.rows.map((row, index) => <li key={row.id}><button className="button button-secondary" type="button" onClick={() => setSelected(row)}>
+        {roster.rows.map((row, index) => <li key={row.id}><button className={`button button-secondary${row.paymentExpiryDate && row.paymentExpiryDate <= data.today ? " member-row-expired" : ""}`} type="button" onClick={() => setSelected(row)}>
           <span className="member-row-name"><span aria-hidden="true">{first + index}</span><strong>{row.name}</strong></span>
           <span>{expiryLabel(row.paymentExpiryDate, data.today)}</span>
         </button></li>)}
@@ -153,24 +154,26 @@ function MemberFiltersDialog({ filters, plans, close, apply }: {
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const fields = new FormData(event.currentTarget);
-    const status = fields.get("status") as MemberFilters["status"] | "";
-    const gender = fields.get("gender") as MemberFilters["gender"] | "";
-    const planId = String(fields.get("planId") ?? "");
+    const statusRaw = String(fields.get("status") ?? "");
+    const genderRaw = String(fields.get("gender") ?? "");
+    const planRaw = String(fields.get("planId") ?? "");
+    const status = statusRaw === "__all__" ? "" : statusRaw as MemberFilters["status"] | "";
+    const gender = genderRaw === "__all__" ? "" : genderRaw as MemberFilters["gender"] | "";
+    const planId = planRaw === "__all__" ? "" : planRaw;
     apply({ status: status || undefined, gender: gender || undefined, planId: planId || undefined });
   }
   return <DashboardDialog title="Filtrar socios" close={close}>
     <form className="editor" onSubmit={submit}>
-      <label>Estado de la cuota<select name="status" defaultValue={filters.status ?? ""}>
-        <option value="">Todos</option><option value="active">Activos</option><option value="expired">Vencidos</option>
-        <option value="expiring">Próximos a vencer en menos de 3 días</option>
-      </select></label>
-      <label>Género<select name="gender" defaultValue={filters.gender ?? ""}>
-        <option value="">Todos</option><option value="M">Masculino</option><option value="F">Femenino</option><option value="X">X</option>
-      </select></label>
-      <label>Último plan registrado<select name="planId" defaultValue={filters.planId ?? ""}>
-        <option value="">Todos los planes</option>
-        {plans.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
-      </select></label>
+      <HaloSelectField label="Estado de la cuota" name="status" defaultValue={filters.status ?? "__all__"} options={[
+        { value: "__all__", label: "Todos" }, { value: "active", label: "Activos" }, { value: "expired", label: "Vencidos" },
+        { value: "expiring", label: "Próximos a vencer en menos de 3 días" },
+      ]} />
+      <HaloSelectField label="Género" name="gender" defaultValue={filters.gender ?? "__all__"} options={[
+        { value: "__all__", label: "Todos" }, { value: "M", label: "Masculino" }, { value: "F", label: "Femenino" }, { value: "X", label: "X" },
+      ]} />
+      <HaloSelectField label="Último plan registrado" name="planId" defaultValue={filters.planId ?? "__all__"} options={[
+        { value: "__all__", label: "Todos los planes" }, ...plans.map(({ id, name }) => ({ value: id, label: name })),
+      ]} />
       <div className="staff-key-actions">
         <button className="button button-primary" type="submit">Aplicar filtros</button>
         <button className="button button-quiet" type="button" onClick={() => apply({})}>Quitar filtros</button>
@@ -229,7 +232,7 @@ function MemberDialog({ row, role, data, refresh, close, onDeleted, onAssignRout
     const fields = new FormData(event.currentTarget);
     void run("profile", async () => {
       await api("member-profile-save", { uid: row.id, name: fields.get("name"),
-        birthYear: Number(fields.get("birthYear")), gender: fields.get("gender") });
+        dateOfBirth: fields.get("dateOfBirth"), gender: fields.get("gender") });
       await reload();
       setProfileOpen(false);
     });
@@ -274,7 +277,7 @@ function MemberDialog({ row, role, data, refresh, close, onDeleted, onAssignRout
           }}>Eliminar socio</button>
         </div>
         {profileOpen && <form className="editor" onSubmit={changeProfile}>
-          <MemberFields name={detail.member.name} birthYear={detail.member.birthYear} gender={detail.member.gender} />
+          <MemberFields name={detail.member.name} dateOfBirth={detail.member.dateOfBirth} gender={detail.member.gender} />
           <button className="button button-secondary" type="submit" disabled={Boolean(action)}>Guardar datos</button>
         </form>}
       </>}

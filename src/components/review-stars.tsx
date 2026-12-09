@@ -51,10 +51,10 @@ export function ReviewStars({ gymId, mapsUrl }: { gymId: string; mapsUrl: string
         body: JSON.stringify({ gymId, rating: selected, comment, website, openedAt: openedAt.current }),
       });
       const result = await response.json().catch(() => undefined);
-      if (!response.ok) throw new Error(result?.message ?? "No pudimos recibir tu comentario. IntentÃ¡ otra vez.");
+      if (!response.ok) throw new Error(result?.message ?? "No pudimos recibir tu comentario. Intenta otra vez.");
       setSubmitted(true);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "No pudimos recibir tu comentario. IntentÃ¡ otra vez.");
+      setError(reason instanceof Error ? reason.message : "No pudimos recibir tu comentario. Intenta otra vez.");
     } finally { setBusy(false); }
   }
 
@@ -64,8 +64,8 @@ export function ReviewStars({ gymId, mapsUrl }: { gymId: string; mapsUrl: string
   }
 
   return <>
-    <section className="review-glass" aria-label="InvitaciÃ³n a dejar una reseÃ±a">
-      <div className="review-stars" role="group" aria-label="CalificaciÃ³n del gimnasio">
+    <section className="review-glass" aria-label="Invitación a dejar una reseña">
+      <div className="review-stars" role="group" aria-label="Calificación del gimnasio">
         {[1, 2, 3, 4, 5].map((star) => <button key={star} className="review-star" data-lit={star <= selected}
           type="button" aria-label={`${star} ${star === 1 ? "estrella" : "estrellas"}`} aria-pressed={selected === star}
           onClick={(event) => choose(star, event.currentTarget)}>
@@ -74,17 +74,17 @@ export function ReviewStars({ gymId, mapsUrl }: { gymId: string; mapsUrl: string
       </div>
       {selected > 0 && selected <= 3
         ? <span className="review-maps review-maps-muted">Gracias por contarnos tu experiencia</span>
-        : <a className="review-maps" href={mapsUrl} referrerPolicy="no-referrer">DejÃ¡ tu reseÃ±a en Google Maps</a>}
+        : <a className="review-maps" href={mapsUrl} referrerPolicy="no-referrer">Deja tu reseña en Google Maps</a>}
     </section>
     <dialog ref={dialog} className="review-feedback-dialog" aria-labelledby="review-feedback-title"
       onClose={() => setDialogOpen(false)} onCancel={(event) => { if (busy) event.preventDefault(); }}>
       <div className="review-feedback-card">
-        <header><div><p className="review-feedback-rating">Tu calificaciÃ³n Â· {selected} de 5 estrellas</p>
+        <header><div><p className="review-feedback-rating">Tu calificación· {selected} de 5 estrellas</p>
           <h2 id="review-feedback-title">{submitted ? "Gracias por ayudarnos" : "Queremos escucharte"}</h2></div>
           <button className="review-feedback-close" type="button" aria-label="Cerrar" disabled={busy} onClick={closeDialog}><X size={20} /></button>
         </header>
         {submitted ? <div className="review-feedback-success" role="status">
-          <p>Gracias por tu texto; estaremos mejorando.</p>
+          <p>Gracias por tu opinión; intentaremos mejorar.</p>
           <button className="review-feedback-submit" type="button" onClick={closeDialog}>Cerrar</button>
         </div> : <form onSubmit={(event) => void submit(event)}>
           <label htmlFor="review-feedback-comment">¿Qué podríamos mejorar?</label>
@@ -96,7 +96,7 @@ export function ReviewStars({ gymId, mapsUrl }: { gymId: string; mapsUrl: string
             <input tabIndex={-1} autoComplete="off" value={website} onChange={(event) => setWebsite(event.target.value)} />
           </label>
           {error && <p className="review-feedback-error" role="alert">{error}</p>}
-          <p className="review-feedback-privacy">Tu comentario se envía de forma privada al gimnasio.</p>
+          <p className="review-feedback-privacy">Tu comentario se envía al buzón de quejas del gimnasio.</p>
           <button className="review-feedback-submit" type="submit" disabled={busy}>
             {busy ? "Enviando…" : "Enviar comentario"}
           </button>

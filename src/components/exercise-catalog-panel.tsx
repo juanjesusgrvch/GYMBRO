@@ -7,6 +7,8 @@ import { searchExercises, variantLabel } from "@/lib/exercise-search";
 import type { AdminData, CatalogExercise, ExerciseVariant, WorkoutRecordRow } from "@/lib/models";
 import { DashboardDialog, localDate } from "./dashboard-fields";
 import { ExerciseMediaImage } from "./exercise-media-image";
+import { HaloSelectField } from "./ui/halo-select-field";
+import { HaloSwitch } from "./ui/halo-switch";
 import { ExerciseSearch } from "./routine-editor";
 import { ExerciseOptions } from "./exercise-options";
 import { RoutineMemberPicker } from "./routine-pickers";
@@ -79,13 +81,9 @@ export function ExerciseCatalogPanel({ api, exercises, users = [], memberId, act
       {facets.map(({ key, label }) => {
         const values = [...(options.get(key) ?? [])].sort(collator.compare);
         const value = filters[key] ?? "";
-        return <label key={key}>{label}<select value={value} onChange={(event) => {
-          setFilters({ ...filters, [key]: event.target.value }); setPage(1);
-        }}>
-          <option value="">Todos</option>
-          {value && !values.includes(value) && <option>{value}</option>}
-          {values.map((option) => <option key={option}>{option}</option>)}
-        </select></label>;
+        return <HaloSelectField key={key} label={label} value={value} allLabel="Todos"
+          options={[...(value && !values.includes(value) ? [{ value, label: value }] : []), ...values.map((option) => ({ value: option, label: option }))]}
+          onChange={(next) => { setFilters({ ...filters, [key]: next }); setPage(1); }} />;
       })}
     </div>
     {Object.values(filters).some(Boolean) && <button className="button button-secondary" type="button"
@@ -148,8 +146,10 @@ export function ExerciseDialog({ exercise, initialVariant, users, memberId, api,
     </div>
     {tab === "history" ? <>
       {!memberId && <RoutineMemberPicker users={users} value={uid} api={api} onChange={(id) => { setUid(id); setPage(1); }} />}
-      {exercise.variants.length > 1 && <label className="inline-check"><input type="checkbox" checked={filterVariant}
-        onChange={(event) => { setFilterVariant(event.target.checked); setPage(1); }} /> Ver solo la variante y el implemento seleccionados</label>}
+      {exercise.variants.length > 1 && <div className="inline-check">
+        <span>Ver solo la variante y el implemento seleccionados</span>
+        <HaloSwitch checked={filterVariant} onCheckedChange={(value) => { setFilterVariant(value); setPage(1); }} aria-label="Filtrar por variante e implemento seleccionados" />
+      </div>}
       {error && <Notice>{error}</Notice>}
       {uid && !result && !error && <Loading />}
       {result && (result.total ? <>
@@ -160,7 +160,7 @@ export function ExerciseDialog({ exercise, initialVariant, users, memberId, api,
         </div>
         <ul className="workout-record-list">{result.rows.map((row) => <li key={row.id}>
           <button className="exercise-catalog-row" type="button" onClick={() => setSelected(row)}>
-            <span><strong>{row.routineName}</strong><small>{localDate.format(new Date(row.date))} · {row.sets.length} series</small></span>
+            <span><strong>{row.routineName}</strong><small>{localDate.format(new Date(row.date))} · {row.sets.filter((set) => !("incomplete" in set)).length} series completas</small></span>
             <ChevronRight size={18} aria-hidden />
           </button>
         </li>)}</ul>
@@ -181,7 +181,10 @@ export function ExerciseDialog({ exercise, initialVariant, users, memberId, api,
       <p>{selected.routineName}</p>
       <ol className="series-list">{selected.sets.map((set, index) => {
         const option = exercise.variants.find(({ variantId }) => variantId === set.variantId);
-        return <li key={index}><span>Serie {index + 1}{option && ` · ${variantLabel(option)}`}</span><strong>{setLabel(set)}</strong></li>;
+        return <li className={"incomplete" in set ? "series-incomplete" : undefined} key={index}>
+          <span>Serie {index + 1}{option && ` · ${variantLabel(option)}`}</span>
+          <strong>{"incomplete" in set ? "Faltan datos" : setLabel(set)}</strong>
+        </li>;
       })}</ol>
       <button className="button button-secondary" type="button" onClick={() => { setRecordId(selected.id); setSelected(undefined); }}>
         Ver registro completo de la rutina

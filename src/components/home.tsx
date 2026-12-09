@@ -11,6 +11,7 @@ import { RoutineWorkspace } from "./routine-workspace";
 import { ExerciseCatalogPanel } from "./exercise-catalog-panel";
 import { StaffEntry } from "./staff-entry";
 import { MemberProfile } from "./member-profile";
+import { PolishedToastSurface } from "./ui/halo-toast";
 import { formatDate, Loading, Notice, Shell, useSession } from "./shared";
 
 const socialIcons = { whatsapp: MessageCircle, facebook: Facebook, instagram: Instagram, tiktok: Music2, maps: MapPin };
@@ -161,9 +162,9 @@ function MemberHome({ sessionId, uid, gymId, mode }: { sessionId: string; uid: s
           </div>
           <div className="hero-icon"><Dumbbell size={58} strokeWidth={1.25} aria-hidden /></div>
         </section>
-        {showDuesToast && data.user.paymentExpiryDate && <aside className="member-dues-toast" role="status">
+        {showDuesToast && data.user.paymentExpiryDate && <aside className="member-dues-toast">
           <CalendarDays size={18} aria-hidden />
-          <span>{(() => {
+          <PolishedToastSurface className="member-dues-polished" title={(() => {
             const expiryDay = Date.parse(`${data.user.paymentExpiryDate}T00:00:00Z`);
             const today = Date.parse(`${data.today}T00:00:00Z`);
             const remaining = Math.round((expiryDay - today) / 86_400_000);
@@ -171,7 +172,7 @@ function MemberHome({ sessionId, uid, gymId, mode }: { sessionId: string; uid: s
             if (remaining === 1) return "Te queda 1 día de cuota.";
             if (remaining === 0) return "Tu cuota vence hoy.";
             return `Tu cuota está vencida hace ${Math.abs(remaining)} ${Math.abs(remaining) === 1 ? "día" : "días"}.`;
-          })()}</span>
+          })()} />
           <button type="button" className="member-dues-toast-close" aria-label="Cerrar aviso" onClick={() => setShowDuesToast(false)}>×</button>
         </aside>}
         <div className="tile member-dues"><CalendarDays size={21} aria-hidden /><div>
@@ -186,6 +187,7 @@ function MemberHome({ sessionId, uid, gymId, mode }: { sessionId: string; uid: s
           <MemberProfile api={request} />
         </nav>
         {tab === "routines" ? <RoutineWorkspace api={request} memberId={uid} data={{ ...data, users: [] }}
+          initialPreferences={data.user.trainingPreferences}
           refresh={async () => setData(await request<HomeData>("home"))} /> : <ExerciseCatalogPanel api={request} memberId={uid} exercises={data.exercises} />}
       </>}
   </Shell>;

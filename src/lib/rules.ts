@@ -19,6 +19,12 @@ export function addCalendarDays(from: DateOnly, days: number): DateOnly {
   return date.toISOString().slice(0, 10) as DateOnly;
 }
 
+export function ageFromBirthDate(birthDate: DateOnly, today = gymDate()): number {
+  const birthYear = Number(birthDate.slice(0, 4));
+  const hasHadBirthday = today.slice(5) >= birthDate.slice(5);
+  return Number(today.slice(0, 4)) - birthYear - (hasHadBirthday ? 0 : 1);
+}
+
 export function renewUntil(today: DateOnly, expiry: DateOnly | null, days: number): DateOnly {
   return addCalendarDays(expiry && expiry > today ? expiry : today, days);
 }

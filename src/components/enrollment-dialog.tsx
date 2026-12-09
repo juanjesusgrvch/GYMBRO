@@ -80,7 +80,7 @@ function TicketForm({ id, draft, plans, onClosed, onFailed }: {
     const values = new FormData(event.currentTarget);
     const text = (field: string) => String(values.get(field) ?? "");
     const payload: EnrollmentDraft = {
-      name: text("name"), birthYear: text("birthYear"), gender: text("gender"), pin,
+      name: text("name"), dateOfBirth: text("dateOfBirth"), gender: text("gender"), pin,
       source, planId: text("planId"), amount: text("amount"), paidOn: source === "prepaid" ? paidOn : "",
     };
     lock.current = true;
@@ -102,7 +102,7 @@ function TicketForm({ id, draft, plans, onClosed, onFailed }: {
       <button className="button button-secondary" type="button" disabled={!!busy}
         aria-pressed={source === "prepaid"} onClick={() => setSource("prepaid")}>El socio ya pagó</button>
     </div>
-    <MemberFields name={draft?.name} birthYear={draft?.birthYear} gender={draft?.gender} />
+    <MemberFields name={draft?.name} dateOfBirth={draft?.dateOfBirth} gender={draft?.gender} />
     <div className="editor-grid">
       <div className="ticket-pin">
         <label>PIN de 4 dígitos<input value={pin} onChange={(event) => setPin(event.target.value.replace(/\D/g, "").slice(0, 4))}

@@ -4,6 +4,8 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import { api, errorMessage } from "@/lib/api";
 import type { StaffAccount } from "@/lib/models";
 import { Loading, Notice } from "./shared";
+import { CopyButton } from "./ui/copy-button";
+import { HaloSelectField } from "./ui/halo-select-field";
 
 const roleLabels = { admin: "Administrador", instructor: "Moderador / Instructor" } as const;
 
@@ -40,6 +42,7 @@ function StaffKeyForm({ gymId, account, hasOwner, onSaved, onCancel }: {
   gymId: string; account?: StaffAccount; hasOwner: boolean; onSaved: () => Promise<void>; onCancel: () => void;
 }) {
   const [password, setPassword] = useState("");
+  const [newRole, setNewRole] = useState<"admin" | "instructor">(hasOwner ? "instructor" : "admin");
   const [visible, setVisible] = useState(false);
   const [busy, setBusy] = useState(false);
   const [delivery, setDelivery] = useState<{ email: string; password: string }>();
@@ -63,7 +66,7 @@ function StaffKeyForm({ gymId, account, hasOwner, onSaved, onCancel }: {
     setMessage("");
     try {
       if (account) await api("staff-key", { uid: account.id, password }, gymId);
-      else await api("staff-save", { role: fields.get("role"), email, password }, gymId);
+      else await api("staff-save", { role: newRole, email, password }, gymId);
       form.reset();
       setDelivery({ email, password });
       setPassword("");
@@ -77,23 +80,12 @@ function StaffKeyForm({ gymId, account, hasOwner, onSaved, onCancel }: {
     }
   }
 
-  async function copy() {
-    if (!delivery) return;
-    try {
-      await navigator.clipboard.writeText(delivery.password);
-      setMessage("Clave copiada.");
-    } catch {
-      setVisible(true);
-      setMessage("La clave está visible para que puedas copiarla.");
-    }
-  }
-
   if (delivery) return <section className="editor" aria-label="Entrega de clave">
     <Notice kind="success">{account ? "Clave actualizada." : "Acceso creado."} Cuenta: {delivery.email}.</Notice>
     <label>Clave para entregar<input type={visible ? "text" : "password"} value={delivery.password}
       autoComplete="off" readOnly /></label>
     <div className="staff-key-actions">
-      <button className="button button-secondary" type="button" onClick={() => void copy()}>Copiar clave</button>
+      <CopyButton value={delivery.password} aria-label="Copiar clave" title="Copiar clave" />
       <button className="button button-quiet" type="button" onClick={() => setVisible(!visible)}>{visible ? "Ocultar clave" : "Mostrar clave"}</button>
       <button className="button button-quiet" type="button" onClick={() => {
         setDelivery(undefined);
@@ -108,12 +100,10 @@ function StaffKeyForm({ gymId, account, hasOwner, onSaved, onCancel }: {
   return <form className="editor" onSubmit={(event) => void save(event)}>
     <h3>{account ? "Cambiar clave del acceso seleccionado" : hasOwner ? "Crear un acceso" : "Crear el primer administrador"}</h3>
     <div className="editor-grid">
-      <label>Rol{account ? <input readOnly value={roleLabels[account.role]} /> :
-        <select key={String(hasOwner)} name="role" defaultValue={hasOwner ? "instructor" : "admin"} disabled={busy}>
-          <option value="admin" disabled={hasOwner}>Administrador</option>
-          <option value="instructor">Moderador / Instructor</option>
-        </select>}
-      </label>
+      {account ? <label>Rol<input readOnly value={roleLabels[account.role]} /></label> :
+        <HaloSelectField label="Rol" value={newRole} onChange={(value) => setNewRole(value as "admin" | "instructor")} disabled={busy} options={[
+          { value: "admin", label: "Administrador" }, { value: "instructor", label: "Moderador / Instructor" },
+        ]} />}
       <label>Correo electrónico de la persona<input name="email" type="email" autoComplete="username" maxLength={254}
         defaultValue={account?.email} readOnly={Boolean(account)} disabled={busy} required /></label>
     </div>
