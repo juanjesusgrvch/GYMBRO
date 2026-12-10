@@ -174,8 +174,8 @@ function ExerciseEditOptions({ role, exercise, refresh, onSaved }: {
     {exercise && scope === "global" && !general && !error && <Loading />}
     {exercise && scope === "global" && general && !target && <p className="muted">Este ejercicio pertenece al gimnasio.</p>}
     {(!exercise || target) && <div className="editor">
-      {role === "dev" && scope === "global" && target && general &&
-        <ExerciseMediaPicker exercise={target} api={api} refresh={refreshGlobalCatalog} />}
+      {target && ((role === "dev" && scope === "global" && general) || scope === "gym") &&
+        <ExerciseMediaPicker exercise={target} api={api} refresh={scope === "global" ? refreshGlobalCatalog : refresh} scope={scope} />}
       <ExerciseEditor key={scope} exercise={target} scope={scope} refresh={refresh}
         canDelete={role === "dev" && Boolean(target?.createdBy) && (scope === "global" || target?.scope === "gym")}
         onSaved={() => { setEditing(false); onSaved?.(); }} />
@@ -233,7 +233,7 @@ function ExerciseEditor({ exercise, scope, refresh, onSaved, canDelete }: {
       <label>Nombre<input name="name" required maxLength={100} defaultValue={exercise?.name} /></label>
       <label>Grupo muscular<input name="muscleGroup" required maxLength={100} defaultValue={exercise?.muscleGroup} /></label>
     </div>
-    <label>Recomendación técnica<textarea name="technique" required rows={3} maxLength={2000} defaultValue={exercise?.techniqueRecommendation} /></label>
+    <label>Recomendación técnica<textarea name="technique" rows={3} maxLength={2000} defaultValue={exercise?.techniqueRecommendation} /></label>
     <fieldset className="repeat-fields"><legend>Variantes</legend>
       {variants.map(({ key, variantId }, index) => <div className="repeating-row" key={key}>
         <label>Variante {index + 1}<input name={key} required maxLength={100}

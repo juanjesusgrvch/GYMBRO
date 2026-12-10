@@ -18,7 +18,9 @@ export function cents(value: FormDataEntryValue | null) {
   return Math.round(Number(amount.replace(",", ".")) * 100);
 }
 
-export function DashboardDialog({ title, close, children, actions }: { title: string; close: () => void; children: ReactNode; actions?: ReactNode }) {
+export function DashboardDialog({ title, close, children, actions, contentClassName = "", leading }: {
+  title: string; close: () => void; children: ReactNode; actions?: ReactNode; contentClassName?: string; leading?: ReactNode;
+}) {
   const ref = useRef<HTMLDialogElement>(null);
   const heading = useId();
   const closeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -31,17 +33,19 @@ export function DashboardDialog({ title, close, children, actions }: { title: st
     onClick={(event) => { if (event.target === ref.current) ref.current?.querySelector<HTMLButtonElement>("[data-dialog-close]")?.click(); }}>
     <ExpandableScreen defaultExpanded lockScroll={false} layoutId={`dialog-${heading}`} animationDuration={0.32}
       onExpandChange={(expanded) => { if (!expanded) closeTimer.current = setTimeout(close, 320); }}>
-      <DialogExpandedContent title={title} heading={heading} actions={actions}>{children}</DialogExpandedContent>
+      <DialogExpandedContent title={title} heading={heading} actions={actions} contentClassName={contentClassName} leading={leading}>{children}</DialogExpandedContent>
     </ExpandableScreen>
   </dialog>;
 }
 
-function DialogExpandedContent({ title, heading, actions, children }: { title: string; heading: string; actions?: ReactNode; children: ReactNode }) {
+function DialogExpandedContent({ title, heading, actions, contentClassName, children, leading }: {
+  title: string; heading: string; actions?: ReactNode; contentClassName: string; children: ReactNode; leading?: ReactNode;
+}) {
   const { collapse } = useExpandableScreen();
   return <ExpandableScreenContent showCloseButton={false} className="dashboard-expanded-screen">
-    <div className="dashboard-expanded-content editor admin-panel" role="document">
-      <div className="desk-heading"><h2 id={heading}>{title}</h2>
-        <div className="staff-key-actions">{actions}<button data-dialog-close className="button button-quiet" type="button" onClick={collapse}>Cerrar</button></div>
+    <div className={"dashboard-expanded-content editor admin-panel " + contentClassName} role="document">
+      <div className="desk-heading">{leading}<h2 id={heading}>{title}</h2>
+        <div className="staff-key-actions"><button data-dialog-close className="button button-quiet" type="button" onClick={collapse}>Cerrar</button>{actions}</div>
       </div>
       {children}
     </div>

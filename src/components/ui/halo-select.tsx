@@ -744,11 +744,13 @@ export function HaloSelectContent({
   side = "bottom",
   sideOffset = 6,
   align = "start",
+  portalContainer,
   ...props
-}: ComponentProps<typeof UiSelectContent>) {
+}: ComponentProps<typeof UiSelectContent> & { portalContainer?: HTMLElement | ShadowRoot | null }) {
   return (
     <UiSelectContent
       {...props}
+      portalContainer={portalContainer}
       align={align}
       alignItemWithTrigger={true}
       className={cn(

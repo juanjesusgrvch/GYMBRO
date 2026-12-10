@@ -42,11 +42,21 @@ export function WorkoutRecordDialog({ api, routine, catalog, record, staffUid, c
     void api<TrainingData | null>(action, record ? { workoutId: record, uid: staffUid } : { routineId, uid: staffUid })
       .then((result) => {
         if (!current) return;
-        if (result) { setData(result); setEditing(!result.workout.finished); }
+        if (result) { setData(result); setEditing(!staffUid && !result.workout.finished); }
       }).catch((reason) => { if (current) setError(errorMessage(reason)); })
       .finally(() => { if (current) setLoading(false); });
     return () => { current = false; };
   }, [api, record, routineId, staffUid, attempt]);
+
+  useEffect(() => {
+    if (!staffUid || record || editing || !data || data.workout.finished) return;
+    let active = true;
+    const timer = setInterval(() => {
+      void api<TrainingData | null>("staff-workout-active", { routineId, uid: staffUid })
+        .then((next) => { if (active && next) setData(next); }).catch(() => {});
+    }, 2500);
+    return () => { active = false; clearInterval(timer); };
+  }, [api, data?.workout.finished, editing, record, routineId, staffUid]);
 
   async function start() {
     if (pending.current) return;
@@ -56,7 +66,13 @@ export function WorkoutRecordDialog({ api, routine, catalog, record, staffUid, c
     try {
       setData(await api<TrainingData>(staffUid ? "staff-workout-start" : "start", { routineId, uid: staffUid }));
       setEditing(true);
-    } catch (reason) { setError(errorMessage(reason)); }
+    } catch (reason) {
+      if (staffUid && (reason as { status?: number })?.status === 409) {
+        const live = await api<TrainingData | null>("staff-workout-active", { routineId, uid: staffUid }).catch(() => null);
+        if (live) { setData(live); setEditing(false); setError(""); }
+        else setError(errorMessage(reason));
+      } else setError(errorMessage(reason));
+    }
     finally { pending.current = false; setBusy(false); }
   }
 
@@ -71,10 +87,12 @@ export function WorkoutRecordDialog({ api, routine, catalog, record, staffUid, c
     }}>Reintentar</button>}
     {data?.workout.finished && <p className="muted">{localDate.format(new Date(data.workout.date))}</p>}
     {plan && !editing && <>
-      {!loading && !error && <button className="button button-primary" type="button" disabled={busy}
-        onClick={() => record ? setEditing(true) : void start()}>
-        {busy ? "Abriendo…" : record ? "Editar registro" : "Registrar entrenamiento"}
-      </button>}
+      {!loading && !error && (staffUid && !record && data && !data.workout.finished
+        ? <p className="workout-live-status" role="status">Entrenamiento activo · viendo cambios en vivo</p>
+        : <button className="button button-primary" type="button" disabled={busy}
+          onClick={() => record ? setEditing(true) : void start()}>
+          {busy ? "Abriendo…" : record ? "Editar registro" : "Registrar entrenamiento"}
+        </button>)}
       <WorkoutPlan routine={plan} catalog={exercises} sets={data?.workout.series} openExercise={(exercise, variantId) => setExercisePreview({ exercise, variantId })} />
     </>}
     {editing && data && <WorkoutRows data={data} api={api} staffUid={staffUid} onBusy={setBusy}

@@ -129,21 +129,25 @@ export async function saveExercise(actor: Actor, { id, scope, variants, iconUrl,
   return { id: exerciseId };
 }
 
-export async function setGlobalExerciseMediaReference(actor: Actor, exerciseId: string, variantId: string, referenceId: string) {
-  if (actor.role !== "dev") throw new RequestError(403, "Solo Desarrollo puede cambiar imágenes del catálogo general.");
+export async function setGlobalExerciseMediaReference(actor: Actor, exerciseId: string, variantId: string, referenceId: string, gymId: string, scope: "gym" | "global" = "global") {
+  if (scope === "global" && actor.role !== "dev") throw new RequestError(403, "Solo Desarrollo puede cambiar medios del catálogo general.");
   const exercises = globalExercises();
-  const target = exercises.doc(exerciseId);
+  const target = scope === "global" ? exercises.doc(exerciseId) : gymCollection(gymId, "exerciseBank").doc(exerciseId);
+  const source = exercises.doc(exerciseId);
   const mediaType = referenceId.endsWith("-gif") ? "gif" : "image";
   const referenceDocId = mediaType === "gif" ? referenceId.slice(0, -4) : referenceId;
   const reference = exercises.doc(referenceDocId);
-  const baseExercise = exerciseCatalog().get(exerciseId);
+  const baseExercise = scope === "global" ? exerciseCatalog().get(exerciseId) : undefined;
   const createdAt = Timestamp.now();
   const result = await db().runTransaction(async (tx) => {
-    const [targetSnapshot, referenceSnapshot] = await tx.getAll(target, reference);
-    if ((!targetSnapshot.exists && !baseExercise) || !referenceSnapshot.exists) {
+    const snapshots = await tx.getAll(target, reference, ...(scope === "gym" ? [source] : []));
+    const targetSnapshot = snapshots[0];
+    const referenceSnapshot = snapshots[1];
+    const sourceSnapshot = scope === "gym" ? snapshots[2] : targetSnapshot;
+    if ((!targetSnapshot.exists && !baseExercise && (!sourceSnapshot?.exists || sourceSnapshot.get("createdBy") === "dataset-import")) || !referenceSnapshot.exists) {
       throw new RequestError(404, "No encontramos el ejercicio o la imagen de referencia.");
     }
-    if (targetSnapshot.get("createdBy") === "dataset-import") {
+    if (scope === "global" && targetSnapshot.get("createdBy") === "dataset-import") {
       throw new RequestError(409, "Las fichas importadas solo se usan para buscar imágenes.");
     }
     if (referenceSnapshot.get("createdBy") !== "dataset-import") {
@@ -153,7 +157,11 @@ export async function setGlobalExerciseMediaReference(actor: Actor, exerciseId: 
     if (!usableMediaUrl(referenceUrl)) {
       throw new RequestError(400, "El ejercicio elegido no tiene una imagen de referencia disponible.");
     }
-    const existingExercise = targetSnapshot.exists ? catalogExercise(targetSnapshot, "global") : baseExercise;
+    if (scope === "gym" && targetSnapshot.exists && actor.role !== "dev" && targetSnapshot.get("createdBy") !== actor.uid) {
+      throw new RequestError(403, "Solo podés cambiar ejercicios del gimnasio que hayas creado.");
+    }
+    const existingExercise = targetSnapshot.exists ? catalogExercise(targetSnapshot, scope)
+      : baseExercise ?? (sourceSnapshot?.exists ? catalogExercise(sourceSnapshot, "global") : undefined);
     const variant = existingExercise?.variants.find((item) => item.variantId === variantId);
     if (!existingExercise || !variant) throw new RequestError(404, "No encontramos esa variante del ejercicio.");
     const variantDetails = existingExercise.variants.map((item) => item.variantId === variantId
@@ -161,13 +169,13 @@ export async function setGlobalExerciseMediaReference(actor: Actor, exerciseId: 
         mediaType: mediaType === "gif" ? "gif" as const : exerciseMediaType(referenceUrl) } : item);
     if (targetSnapshot.exists) {
       tx.update(target, { variantDetails, updatedAt: createdAt });
-    } else if (baseExercise) {
-      const { id, name, muscleGroup, techniqueRecommendation, variants, secondaryMuscles, categories } = baseExercise;
+    } else if (existingExercise) {
+      const { id, name, muscleGroup, techniqueRecommendation, variants, secondaryMuscles, categories } = existingExercise;
       const entry: StoredExercise = {
         id, name, muscleGroup, techniqueRecommendation, iconUrl: null,
         variants: variants.map(({ variantName }) => variantName),
         variantIds: variants.map(({ variantId }) => variantId), variantDetails,
-        secondaryMuscles, categories, createdBy: actor.uid, authorRole: "developer", createdAt,
+        secondaryMuscles, categories, createdBy: actor.uid, authorRole: actor.role === "dev" ? "developer" : actor.role, createdAt,
       };
       tx.create(target, entry);
     }

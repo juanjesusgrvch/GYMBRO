@@ -158,7 +158,7 @@ export function RenewalForm({ members, plans, onSaved, close }: {
   const expiry = selected?.paymentExpiryDate;
   const valid = expiry && !isExpired(expiry, gymDate());
   const last = selected?.lastPayment;
-  return <DashboardDialog title="Renovar cuota" close={close}>
+  return <DashboardDialog title="Renovar cuota" close={close} contentClassName="compact-form-dialog">
     <form className="renewal-search" role="search" onSubmit={(event) => {
       event.preventDefault();
       if (pinMode && !busy) void select({ pin: query.trim() });

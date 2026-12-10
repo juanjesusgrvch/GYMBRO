@@ -12,6 +12,7 @@ import { signInFeed } from "./enrollment";
 import { listExercises } from "./exercises";
 import { revealPin, sealPin } from "./pin-vault";
 import { generateHomeCode, HomeCodeCollisionError, reserveHomeCode, validHomeCode } from "./home-codes";
+import { memberPhotoUrl } from "./member-photo";
 
 type MemberInput = Pick<User, "loginId"> & Partial<Pick<User, "name" | "gender" | "age" | "birthYear" | "dateOfBirth" | "currentWeight" | "service" | "promotion">> & {
   id?: string;
@@ -106,10 +107,11 @@ export async function memberAccount(uid: string, gymId = defaultGymId) {
     dateOfBirth: profile.dateOfBirth ?? null,
     homeCode: profile.homeCode,
     pin: typeof encrypted === "string" && credential.get("uid") === uid ? revealPin(encrypted, gymId, uid) : null,
+    photoUrl: await memberPhotoUrl(profile.photoPath),
   };
 }
 
-export async function saveMemberAccount(uid: string, gymId: string, name: string, pin: string, dateOfBirth?: User["dateOfBirth"]) {
+export async function saveMemberAccount(uid: string, gymId: string, name: string, pin: string, dateOfBirth?: User["dateOfBirth"] | null) {
   const profile = await member(uid, gymId);
   await saveMember({ id: uid, loginId: profile.loginId, name, pin, ...(dateOfBirth !== undefined ? { dateOfBirth } : {}) }, gymId);
   return memberAccount(uid, gymId);
@@ -133,7 +135,7 @@ export async function archiveMember(gymId: string, uid: string) {
 
 export async function home(uid: string, gymId = defaultGymId): Promise<HomeData> {
   const today = gymDate();
-  const { name, age, birthYear, dateOfBirth, currentWeight = null, paymentExpiryDate = null, trainingPreferences } = await member(uid, gymId);
+  const { name, age, birthYear, dateOfBirth, currentWeight = null, paymentExpiryDate = null, trainingPreferences, photoPath } = await member(uid, gymId);
   const [routines, attendance, exercises, gym, links] = await Promise.all([
     gymCollection(gymId, "routines").where("userId", "==", uid).get(),
     gymCollection(gymId, "attendanceLogs").doc(`${uid}_${today}`).get(),
@@ -149,7 +151,7 @@ export async function home(uid: string, gymId = defaultGymId): Promise<HomeData>
   return {
     gym,
     links,
-    user: { name, age: dateOfBirth ? ageFromBirthDate(dateOfBirth, today) : birthYear ? Number(today.slice(0, 4)) - birthYear : age, currentWeight, paymentExpiryDate, trainingPreferences },
+    user: { name, photoUrl: await memberPhotoUrl(photoPath), age: dateOfBirth ? ageFromBirthDate(dateOfBirth, today) : birthYear ? Number(today.slice(0, 4)) - birthYear : age, currentWeight, paymentExpiryDate, trainingPreferences },
     today,
     membershipStatus,
     attendanceToday: attendance.exists,

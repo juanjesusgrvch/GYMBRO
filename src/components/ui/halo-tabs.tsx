@@ -13,7 +13,7 @@ import { cn } from "@/lib/utils"
 const TAB_GRADIENT_GLOW =
   "linear-gradient(90deg, transparent 0%, rgba(255,0,128,0.35) 22%, rgba(121,40,202,0.45) 50%, rgba(0,212,255,0.38) 78%, transparent 100%)"
 
-export type HaloTabsVariant = "underline" | "pill"
+export type HaloTabsVariant = "underline" | "pill" | "outline"
 
 export function HaloTabs({
   className,
@@ -50,6 +50,7 @@ export function HaloTabsList({
           "w-full gap-6 border-border/50 border-b pb-px data-[orientation=vertical]:flex-col data-[orientation=vertical]:gap-2 data-[orientation=vertical]:border-b-0 data-[orientation=vertical]:border-l data-[orientation=vertical]:pb-0 data-[orientation=vertical]:pl-px",
         variant === "pill" &&
           "gap-0 rounded-full border border-border/80 bg-muted/35 p-1 shadow-[0_1px_0_rgba(255,255,255,0.08)_inset] backdrop-blur-md dark:border-border dark:bg-muted/25",
+        variant === "outline" && "w-full flex-wrap gap-2 border-0 bg-transparent p-0 shadow-none",
         className
       )}
       data-slot="halo-tabs-list"

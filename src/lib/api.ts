@@ -14,6 +14,17 @@ export async function gymApi<T>(action: string, body: object = {}, gymId?: strin
   return authenticatedRequest<T>("gym", action, body, gymId);
 }
 
+export async function uploadMemberPhoto(file: File): Promise<{ photoUrl: string | null }> {
+  const user = clientAuth("default").currentUser;
+  if (!user) throw new ApiError(401, "Iniciá sesión para continuar.");
+  const form = new FormData();
+  form.set("file", file);
+  const response = await fetch("/api/member-account-photo", { method: "POST", headers: { Authorization: `Bearer ${await user.getIdToken()}` }, body: form });
+  const data = await response.json().catch(() => undefined);
+  if (!response.ok || data === undefined) throw new ApiError(response.status, data?.message ?? "No pudimos cargar la foto.");
+  return data as { photoUrl: string | null };
+}
+
 async function authenticatedRequest<T>(mode: "default" | "gym", action: string, body: object, gymId?: string): Promise<T> {
   const headers: HeadersInit = { "Content-Type": "application/json" };
   if (gymId) headers["X-Gym-Id"] = gymId;

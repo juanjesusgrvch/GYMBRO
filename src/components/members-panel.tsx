@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
 import type { StaffRole } from "@/lib/access";
 import type { AdminData, MemberDetail, MemberFilters, MemberRosterPage, MemberRosterRow, Routine, TrainingPlan } from "@/lib/models";
 import { addCalendarDays } from "@/lib/rules";
@@ -13,6 +13,8 @@ import { RoutineHistory } from "./workout-history";
 import { WorkoutRecordDialog } from "./workout-record";
 import { Loading, Notice } from "./shared";
 import { useStaffApi } from "./staff-access";
+import { Filter } from "lucide-react";
+import { HaloTabs, HaloTabsList, HaloTabsTrigger } from "./ui/halo-tabs";
 
 function expiryLabel(expiry: MemberRosterRow["paymentExpiryDate"], today: AdminData["today"]) {
   if (!expiry) return "Cuota pendiente";
@@ -21,6 +23,13 @@ function expiryLabel(expiry: MemberRosterRow["paymentExpiryDate"], today: AdminD
   return expiry < addCalendarDays(today, 3) ? `Próximo a vencer el ${date}` : `Cuota vigente hasta el ${date}`;
 }
 
+function expiryProgress(expiry: MemberRosterRow["paymentExpiryDate"], today: AdminData["today"]) {
+  if (!expiry || expiry <= today) return "100%";
+  const remaining = Math.ceil((Date.parse(`${expiry}T12:00:00Z`) - Date.parse(`${today}T12:00:00Z`)) / 86_400_000);
+  return `${Math.max(8, Math.min(100, (remaining / 30) * 100))}%`;
+}
+type MemberHistoryResult = { rows: { id: string; date: string | null; plan?: string | null; amountCents?: number | null }[]; page: number; next: boolean };
+
 export function MembersPanel({ role, data, refresh, onEnrollmentChanged, onAssignRoutine }: {
   role: StaffRole; data: AdminData; refresh: () => Promise<void>; onEnrollmentChanged: () => void; onAssignRoutine: (uid: string) => void;
 }) {
@@ -28,7 +37,6 @@ export function MembersPanel({ role, data, refresh, onEnrollmentChanged, onAssig
   const enrollment = useEnrollmentDialog();
   const [roster, setRoster] = useState<MemberRosterPage>();
   const [selected, setSelected] = useState<MemberRosterRow>();
-  const [searchMode, setSearchMode] = useState<"name" | "pin">("name");
   const [term, setTerm] = useState("");
   const [search, setSearch] = useState<{ name?: string; pin?: string }>({});
   const [filters, setFilters] = useState<MemberFilters>({});
@@ -41,6 +49,16 @@ export function MembersPanel({ role, data, refresh, onEnrollmentChanged, onAssig
   const [closedPin, setClosedPin] = useState("");
   const [closedHomeCode, setClosedHomeCode] = useState("");
   const [notice, setNotice] = useState("");
+
+  useEffect(() => {
+    const value = term.trim();
+    const timer = setTimeout(() => {
+      setSearch(value
+        ? /^\d{4,12}$/.test(value) ? { pin: value } : { name: value }
+        : {});
+    }, 220);
+    return () => clearTimeout(timer);
+  }, [term]);
 
   useEffect(() => {
     let current = true;
@@ -61,13 +79,6 @@ export function MembersPanel({ role, data, refresh, onEnrollmentChanged, onAssig
   const filterCount = Object.values(filters).filter(Boolean).length;
   const first = roster ? (roster.page - 1) * 10 + 1 : 1;
 
-  function submitSearch(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const value = term.trim();
-    setPage(1);
-    setSearch(value ? { [searchMode]: value } : {});
-  }
-
   async function refreshRoster() {
     setReload((current) => current + 1);
     await refresh();
@@ -82,28 +93,21 @@ export function MembersPanel({ role, data, refresh, onEnrollmentChanged, onAssig
         void enrollment.open();
       }}>Agregar inscripción</button>
     </div>
-    <form className="member-directory-search" role="search" onSubmit={submitSearch}>
-      <HaloSelectField label="Buscar por" value={searchMode} options={[{ value: "name", label: "Nombre" }, { value: "pin", label: "PIN" }]} onChange={(value) => {
-        setSearchMode(value === "pin" ? "pin" : "name");
-        setTerm("");
-        setSearch({});
-        setPage(1);
-      }} />
-      <label>{searchMode === "pin" ? "PIN de 4 a 12 dígitos" : "Nombre del socio"}
-        <input type={searchMode === "pin" ? "password" : "search"} autoComplete="off"
-          maxLength={searchMode === "pin" ? 12 : 100} inputMode={searchMode === "pin" ? "numeric" : "search"}
-          pattern={searchMode === "pin" ? "[0-9]{4,12}" : undefined} value={term} onChange={(event) => setTerm(event.target.value)} />
+    <div className="member-directory-search" role="search">
+      <label>Buscar socio por nombre o PIN
+        <input type="search" autoComplete="off" maxLength={100}
+          inputMode={/^\d+$/.test(term) && term ? "numeric" : "search"} value={term}
+          placeholder="Escribí un nombre o PIN" onChange={(event) => { setTerm(event.target.value); setPage(1); }} />
       </label>
       <div className="staff-key-actions">
-        <button className="button button-secondary" type="submit">Buscar</button>
         <button className="button button-secondary" type="button" onClick={() => setShowFilters(true)}>
-          {filterCount ? `Filtros (${filterCount})` : "Filtros"}
+          {filterCount ? "Filtros (" + filterCount + ")" : "Filtros"}
         </button>
         {(term || search.name || search.pin) && <button className="button button-quiet" type="button" onClick={() => {
           setTerm(""); setSearch({}); setPage(1);
         }}>Limpiar búsqueda</button>}
       </div>
-    </form>
+    </div>
     {(enrollment.error || error || planError) && <Notice>{enrollment.error || error || planError}</Notice>}
     {notice && <Notice kind="success">{notice}</Notice>}
     {closedPin && <EnrollmentConfirmation pin={closedPin} homeCode={closedHomeCode} hide={() => {
@@ -112,9 +116,12 @@ export function MembersPanel({ role, data, refresh, onEnrollmentChanged, onAssig
     {!roster && !error && <Loading />}
     {roster && (roster.rows.length ? <>
       <ol className="member-directory ticket-list" start={first} key={roster.page} aria-label="Listado de socios">
-        {roster.rows.map((row, index) => <li key={row.id}><button className={`button button-secondary${row.paymentExpiryDate && row.paymentExpiryDate <= data.today ? " member-row-expired" : ""}`} type="button" onClick={() => setSelected(row)}>
-          <span className="member-row-name"><span aria-hidden="true">{first + index}</span><strong>{row.name}</strong></span>
-          <span>{expiryLabel(row.paymentExpiryDate, data.today)}</span>
+        {roster.rows.map((row) => <li key={row.id}><button className={`button button-secondary member-roster-row${row.paymentExpiryDate && row.paymentExpiryDate <= data.today ? " member-row-expired" : ""}`} type="button" onClick={() => setSelected(row)}>
+          <span className="member-roster-identity">{row.photoUrl ? <img className="member-roster-avatar" src={row.photoUrl} alt="" /> : <span className="member-roster-avatar member-roster-avatar-empty"><span>{row.name.slice(0,1).toLocaleUpperCase("es")}</span></span>}<strong>{row.name}</strong></span>
+          <span className="member-dues-timeline" title={expiryLabel(row.paymentExpiryDate, data.today)} aria-label={expiryLabel(row.paymentExpiryDate, data.today)}>
+            <span className={`member-dues-track${row.paymentExpiryDate && row.paymentExpiryDate <= data.today ? " is-expired" : ""}`} style={{ "--dues-progress": expiryProgress(row.paymentExpiryDate, data.today) } as CSSProperties}><i /></span>
+            <small>{row.paymentExpiryDate ? row.paymentExpiryDate.split("-").reverse().join("/") : "Sin vencimiento"}</small>
+          </span>
         </button></li>)}
       </ol>
       <nav className="desk-heading member-pagination" aria-label="Páginas de socios">
@@ -162,19 +169,21 @@ function MemberFiltersDialog({ filters, plans, close, apply }: {
     const planId = planRaw === "__all__" ? "" : planRaw;
     apply({ status: status || undefined, gender: gender || undefined, planId: planId || undefined });
   }
-  return <DashboardDialog title="Filtrar socios" close={close}>
-    <form className="editor" onSubmit={submit}>
-      <HaloSelectField label="Estado de la cuota" name="status" defaultValue={filters.status ?? "__all__"} options={[
-        { value: "__all__", label: "Todos" }, { value: "active", label: "Activos" }, { value: "expired", label: "Vencidos" },
-        { value: "expiring", label: "Próximos a vencer en menos de 3 días" },
-      ]} />
-      <HaloSelectField label="Género" name="gender" defaultValue={filters.gender ?? "__all__"} options={[
-        { value: "__all__", label: "Todos" }, { value: "M", label: "Masculino" }, { value: "F", label: "Femenino" }, { value: "X", label: "X" },
-      ]} />
-      <HaloSelectField label="Último plan registrado" name="planId" defaultValue={filters.planId ?? "__all__"} options={[
-        { value: "__all__", label: "Todos los planes" }, ...plans.map(({ id, name }) => ({ value: id, label: name })),
-      ]} />
-      <div className="staff-key-actions">
+  return <DashboardDialog title="Filtrar socios" close={close} contentClassName="compact-filter-dialog">
+    <form className="editor compact-filter-form" onSubmit={submit}>
+      <div className="compact-filter-grid">
+        <HaloSelectField label="Estado de la cuota" name="status" defaultValue={filters.status ?? "__all__"} options={[
+          { value: "__all__", label: "Todos" }, { value: "active", label: "Activos" }, { value: "expired", label: "Vencidos" },
+          { value: "expiring", label: "Próximos a vencer en menos de 3 días" },
+        ]} />
+        <HaloSelectField label="Género" name="gender" defaultValue={filters.gender ?? "__all__"} options={[
+          { value: "__all__", label: "Todos" }, { value: "M", label: "Masculino" }, { value: "F", label: "Femenino" }, { value: "X", label: "X" },
+        ]} />
+        <HaloSelectField label="Último plan registrado" name="planId" defaultValue={filters.planId ?? "__all__"} options={[
+          { value: "__all__", label: "Todos los planes" }, ...plans.map(({ id, name }) => ({ value: id, label: name })),
+        ]} />
+      </div>
+      <div className="staff-key-actions compact-filter-actions">
         <button className="button button-primary" type="submit">Aplicar filtros</button>
         <button className="button button-quiet" type="button" onClick={() => apply({})}>Quitar filtros</button>
       </div>
@@ -193,6 +202,15 @@ function MemberDialog({ row, role, data, refresh, close, onDeleted, onAssignRout
   const [editing, setEditing] = useState<Routine>();
   const [training, setTraining] = useState<Routine>();
   const [profileOpen, setProfileOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [historyTab, setHistoryTab] = useState<"attendance" | "payments">("attendance");
+  const [historyFilterOpen, setHistoryFilterOpen] = useState(false);
+  const [historyFrom, setHistoryFrom] = useState("");
+  const [historyTo, setHistoryTo] = useState("");
+  const [historyPage, setHistoryPage] = useState(0);
+  const [historyResult, setHistoryResult] = useState<MemberHistoryResult>();
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyError, setHistoryError] = useState("");
   const [pin, setPin] = useState<string | null>();
   const [action, setAction] = useState("");
   const [error, setError] = useState("");
@@ -203,6 +221,18 @@ function MemberDialog({ row, role, data, refresh, close, onDeleted, onAssignRout
       .catch((reason) => { if (active) setError(errorMessage(reason)); });
     return () => { active = false; };
   }, [get]);
+
+  useEffect(() => {
+    if (!historyOpen) return;
+    let active = true;
+    setHistoryLoading(true); setHistoryError("");
+    void api<MemberHistoryResult>("member-history", { uid: row.id, kind: historyTab, page: historyPage,
+      ...(historyFrom ? { from: historyFrom } : {}), ...(historyTo ? { to: historyTo } : {}) })
+      .then((result) => { if (active) setHistoryResult(result); })
+      .catch((reason) => { if (active) setHistoryError(errorMessage(reason)); })
+      .finally(() => { if (active) setHistoryLoading(false); });
+    return () => { active = false; };
+  }, [api, historyFrom, historyOpen, historyPage, historyTab, historyTo, row.id]);
 
   async function reload() {
     setDetail(await get());
@@ -238,7 +268,8 @@ function MemberDialog({ row, role, data, refresh, close, onDeleted, onAssignRout
     });
   }
 
-  return <DashboardDialog title={detail?.member.name ?? row.name} close={close}>
+  return <DashboardDialog title={detail?.member.name ?? row.name} close={close}
+    leading={(detail?.member.photoUrl || row.photoUrl) ? <img className="member-dialog-avatar" src={detail?.member.photoUrl ?? row.photoUrl ?? ""} alt="" /> : undefined}>
     {error && <Notice>{error}</Notice>}
     {!detail && !error && <Loading />}
     {detail && <>
@@ -298,33 +329,42 @@ function MemberDialog({ row, role, data, refresh, close, onDeleted, onAssignRout
             }}>Eliminar</button>}
           </div>
         </li>)}</ul>
-        {editing && <RoutineEditor key={editing.id} api={api} data={data} routine={editing} refresh={reload}
-          onCancel={() => setEditing(undefined)} onSaved={() => setEditing(undefined)} />}
+        {editing && <DashboardDialog title={editing.routineName} close={() => setEditing(undefined)}>
+          <RoutineEditor key={editing.id} api={api} data={data} routine={editing} refresh={reload}
+            onCancel={() => setEditing(undefined)} onSaved={() => setEditing(undefined)} />
+        </DashboardDialog>}
       </MemberModuleSection>}
       <RoutineHistory key={`workout-history-${row.id}`} api={api} staffUid={row.id} users={data.users} revision={detail.routines.length}
         onAssignRoutine={role === "instructor" || role === "admin" || role === "dev" ? () => {
           close();
           onAssignRoutine(row.id);
         } : undefined} />
-      {detail.history && <MemberModuleSection title="Historial del socio">
-        <div className="editor-grid">
-          <section><h4>Asistencias</h4><ul>{detail.history.visits.map((date) => <li key={date}>{localDate.format(new Date(date))}</li>)}</ul>
-            {!detail.history.visits.length && <p className="muted">Sin asistencias en esta página.</p>}</section>
-          <section><h4>Pagos</h4><ul>{detail.history.payments.map((entry) => <li key={entry.id}>
-            {entry.date ? localDate.format(new Date(entry.date)) : "Fecha de pago sin registrar"} · {entry.plan ?? "Plan sin registrar"}
-            {entry.amountCents !== null && ` · ${money.format(entry.amountCents / 100)}`}
-          </li>)}</ul>{!detail.history.payments.length && <p className="muted">Sin pagos en esta página.</p>}</section>
-        </div>
-        <div className="staff-key-actions">
-          <button className="button button-secondary" type="button" disabled={!page}
-            onClick={() => { setDetail(undefined); setPage(page - 1); }}>Anterior</button>
-          <button className="button button-secondary" type="button" disabled={detail.history.next === null}
-            onClick={() => { setDetail(undefined); setPage(page + 1); }}>Siguiente</button>
-        </div>
-      </MemberModuleSection>}
+      <button className="button button-secondary member-history-trigger" type="button" onClick={() => { setHistoryPage(0); setHistoryOpen(true); }}>Historial del socio</button>
     </>}
     {training && <WorkoutRecordDialog key={training.id} api={api} routine={training} catalog={data.exercises}
       staffUid={row.id} close={() => setTraining(undefined)} saved={() => { void reload().catch((reason) => setError(errorMessage(reason))); }} />}
+    {historyOpen && <DashboardDialog title="Historial del socio" close={() => setHistoryOpen(false)}>
+      <div className="member-history-header">
+        <HaloTabs value={historyTab} onValueChange={(value) => { setHistoryTab(String(value) as "attendance" | "payments"); setHistoryPage(0); }}>
+          <HaloTabsList variant="pill"><HaloTabsTrigger value="attendance">Asistencias</HaloTabsTrigger><HaloTabsTrigger value="payments">Pagos</HaloTabsTrigger></HaloTabsList>
+        </HaloTabs>
+        <button className="button button-quiet" type="button" aria-label="Mostrar filtros" aria-expanded={historyFilterOpen}
+          onClick={() => setHistoryFilterOpen((value) => !value)}><Filter size={17} /></button>
+      </div>
+      {historyFilterOpen && <div className="member-history-filters"><label>Desde<input type="date" value={historyFrom} onChange={(event) => { setHistoryFrom(event.target.value); setHistoryPage(0); }} /></label>
+        <label>Hasta<input type="date" value={historyTo} onChange={(event) => { setHistoryTo(event.target.value); setHistoryPage(0); }} /></label>
+        <button className="button button-quiet" type="button" onClick={() => { setHistoryFrom(""); setHistoryTo(""); setHistoryPage(0); }}>Limpiar</button></div>}
+      {historyError && <Notice>{historyError}</Notice>}
+      {historyLoading ? <Loading /> : <ul className="roster-list">{(historyResult?.rows ?? []).map((entry) => <li key={entry.id}>
+        {entry.date ? localDate.format(new Date(entry.date)) : "Fecha de pago sin registrar"}
+        {historyTab === "payments" && <> · {entry.plan ?? "Plan sin registrar"}{entry.amountCents != null && ` · ${money.format(entry.amountCents / 100)}`}</>}
+      </li>)}</ul>}
+      {!historyLoading && !historyError && !historyResult?.rows.length && <p className="muted">No hay registros para ese rango.</p>}
+      <div className="staff-key-actions member-history-pagination"><button className="button button-secondary" type="button" disabled={!historyPage || historyLoading}
+        onClick={() => setHistoryPage(historyPage - 1)}>Anterior</button>
+        <button className="button button-secondary" type="button" disabled={!historyResult?.next || historyLoading}
+          onClick={() => setHistoryPage(historyPage + 1)}>Siguiente</button></div>
+    </DashboardDialog>}
   </DashboardDialog>;
 }
 

@@ -1,13 +1,13 @@
 "use client";
 
-import { Eye, EyeOff, UserRound } from "lucide-react";
-import { useEffect, useState, type FormEvent } from "react";
-import { api as request, errorMessage } from "@/lib/api";
+import { Camera, Eye, EyeOff, UserRound } from "lucide-react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { api as request, errorMessage, uploadMemberPhoto } from "@/lib/api";
 import { gymDate } from "@/lib/rules";
 import { DashboardDialog } from "./dashboard-fields";
 import { Loading, Notice } from "./shared";
 
-type MemberAccount = { name: string; dateOfBirth: string | null; homeCode: string; pin: string | null };
+type MemberAccount = { name: string; dateOfBirth: string | null; homeCode: string; pin: string | null; photoUrl?: string | null };
 
 export function MemberProfile({ api = request }: { api?: typeof request }) {
   const [open, setOpen] = useState(false);
@@ -18,6 +18,20 @@ export function MemberProfile({ api = request }: { api?: typeof request }) {
   const [showPin, setShowPin] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [photoBusy, setPhotoBusy] = useState(false);
+  const photoInput = useRef<HTMLInputElement>(null);
+
+  async function uploadPhoto(file?: File) {
+    if (!file) return;
+    if (file.size > 30 * 1024 * 1024) { setError("La foto debe pesar menos de 30 MB."); return; }
+    if (!file.type.startsWith("image/")) { setError("Elegí un archivo de imagen."); return; }
+    setPhotoBusy(true); setError("");
+    try {
+      const result = await uploadMemberPhoto(file);
+      setAccount((current) => current ? { ...current, photoUrl: result.photoUrl } : current);
+    } catch (reason) { setError(errorMessage(reason)); }
+    finally { setPhotoBusy(false); if (photoInput.current) photoInput.current.value = ""; }
+  }
 
   useEffect(() => {
     if (!open) return;
@@ -58,6 +72,15 @@ export function MemberProfile({ api = request }: { api?: typeof request }) {
       {!account && !error && <Loading label="Cargando cuenta…" />}
       {error && <Notice>{error}</Notice>}
       {account && <form className="editor" onSubmit={(event) => void save(event)}>
+        <div className="member-profile-photo-row">
+          {account.photoUrl ? <img src={account.photoUrl} alt="Foto de perfil" /> : <span><UserRound size={28} /></span>}
+          <div><strong>Foto de perfil</strong><small>JPG, PNG o WebP · hasta 30 MB</small>
+            <input ref={photoInput} hidden type="file" accept="image/jpeg,image/png,image/webp,image/avif" onChange={(event) => void uploadPhoto(event.target.files?.[0])} />
+            <button className="button button-secondary" type="button" disabled={photoBusy} onClick={() => photoInput.current?.click()}>
+              <Camera size={16} /> {photoBusy ? "Subiendo…" : "Elegir foto"}
+            </button>
+          </div>
+        </div>
         <label>Nombre de usuario<input value={name} onChange={(event) => setName(event.target.value)}
           maxLength={100} autoComplete="name" required /></label>
         <label>Fecha de nacimiento (opcional)<input type="date" max={gymDate()}

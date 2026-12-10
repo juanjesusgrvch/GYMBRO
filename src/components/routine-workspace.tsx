@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronRight, Pencil, Plus } from "lucide-react";
+import { ChevronDown, ChevronRight, Pencil, Plus, Share2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { errorMessage, type api as request } from "@/lib/api";
 import type { AdminData, CatalogExercise, Routine, RoutineSuggestion, TrainingPreferences } from "@/lib/models";
@@ -40,6 +40,11 @@ export function RoutineWorkspace({ data, api, refresh, memberId, initialTargetId
   const [workoutRevision, setWorkoutRevision] = useState(0);
   const [trainingPreferences, setTrainingPreferences] = useState<TrainingPreferences>();
   const [guideOpen, setGuideOpen] = useState(false);
+  const [suggestionsOpen, setSuggestionsOpen] = useState(false);
+  const [sharingRoutine, setSharingRoutine] = useState<Routine>();
+  const [sharePin, setSharePin] = useState("");
+  const [shareBusy, setShareBusy] = useState(false);
+  const [shareMessage, setShareMessage] = useState("");
   const [guideLevel, setGuideLevel] = useState<RoutineLevel>("Básico");
   const [guideBlocks, setGuideBlocks] = useState<TrainingBlock[]>([]);
   const [guideBusy, setGuideBusy] = useState(false);
@@ -140,12 +145,33 @@ export function RoutineWorkspace({ data, api, refresh, memberId, initialTargetId
         <button className="button button-primary" type="button" onClick={() => start({})}><Plus size={18} aria-hidden /> Nueva rutina</button>
       </div>
       {message && <Notice kind="success">{message}</Notice>}
-      {editing && <DashboardDialog title={editing.routine?.routineName ?? editing.suggestion?.title ?? "Nueva rutina"} close={() => setEditing(undefined)}>
+      {editing && <DashboardDialog title={editing.routine?.routineName ?? editing.suggestion?.title ?? "Nueva rutina"} close={() => setEditing(undefined)}
+        actions={editing.routine && !memberId ? <button className="button button-quiet" type="button" aria-label="Compartir rutina"
+          onClick={() => { setSharingRoutine(editing.routine); setSharePin(""); setShareMessage(""); }}><Share2 size={18} /></button> : undefined}>
         <div className="routine-workspace-editor" ref={editor}>
         <RoutineEditor key={`${editing.routine?.id ?? editing.suggestion?.id ?? "new"}:${editing.target ?? ""}`} data={data} routine={editing.routine}
           suggestion={editing.suggestion} initialUserId={editing.target} api={api} memberId={memberId}
           onSaved={() => {}} onCancel={() => setEditing(undefined)} refresh={saved} />
         </div>
+      </DashboardDialog>}
+      {sharingRoutine && <DashboardDialog title="Compartir rutina" close={() => setSharingRoutine(undefined)}>
+        <form className="editor" onSubmit={async (event) => {
+          event.preventDefault(); setShareBusy(true); setShareMessage("");
+          try {
+            const target = await api<{ id: string; name: string }>("renewal-member", { pin: sharePin });
+            await api("routine", { userId: target.id, routineName: `${sharingRoutine.routineName} (copia)`, icon: sharingRoutine.icon,
+              exercises: sharingRoutine.exercises.map((item) => ({ baseExerciseId: item.baseExerciseId, defaultVariantId: item.defaultVariantId,
+                targetSets: item.targetSets, restSeconds: item.restSeconds, setGoal: item.setGoal })) });
+            setShareMessage(`Rutina asignada a ${target.name}.`); setSharePin(""); await refresh();
+          } catch (reason) { setShareMessage(errorMessage(reason)); }
+          finally { setShareBusy(false); }
+        }}>
+          <label>PIN del socio<input value={sharePin} inputMode="numeric" pattern="[0-9]{4,12}" minLength={4} maxLength={12}
+            onChange={(event) => setSharePin(event.target.value.replace(/\D/g, "").slice(0, 12))} required /></label>
+          {shareMessage && <Notice>{shareMessage}</Notice>}
+          <p className="muted">Se enviará una copia de «{sharingRoutine.routineName}» a ese socio.</p>
+          <button className="button button-primary" type="submit" disabled={shareBusy || sharePin.length < 4}>{shareBusy ? "Asignando…" : "Asignar copia"}</button>
+        </form>
       </DashboardDialog>}
       {memberId ? data.routines.length ? <div className="routine-tile-grid">{[...data.routines].sort((a, b) => scoreRoutine(b, data.exercises, trainingPreferences) - scoreRoutine(a, data.exercises, trainingPreferences)).map((routine) =>
         <div className={`routine-tile-wrap${routine.id === recommendedRoutineId ? " routine-tile-recommended" : ""}`} key={routine.id} data-routine-id={routine.id}>
@@ -167,8 +193,13 @@ export function RoutineWorkspace({ data, api, refresh, memberId, initialTargetId
           </details>)}
         </div> : <p className="muted">Todav?a no hay rutinas asignadas.</p>}
     </section>
-    <section className="admin-panel editor module-accent-routines">
-      <h2>Rutinas sugeridas</h2>
+    <section className="admin-panel editor module-accent-routines routine-suggestions-panel">
+      <div className="desk-heading"><h2>Rutinas sugeridas</h2>
+        <NeumorphButton type="button" intent="default" className="suggestions-toggle" aria-expanded={suggestionsOpen}
+          onClick={() => setSuggestionsOpen((open) => !open)}>{suggestionsOpen ? "Ocultar" : "Ver"}
+          {suggestionsOpen ? <ChevronDown size={16} /> : <ChevronRight size={16} />}</NeumorphButton>
+      </div>
+      {suggestionsOpen && <>
       {error && <><Notice>{error}</Notice><button className="button button-secondary" type="button"
         onClick={() => { setError(""); setAttempt(attempt + 1); }}>Reintentar</button></>}
       {!suggestions && !error && <Loading />}
@@ -179,6 +210,7 @@ export function RoutineWorkspace({ data, api, refresh, memberId, initialTargetId
         }))}`} type="button" key={item.id} onClick={() => setPreview(item)}>
           <RoutineIconDisplay icon={item.icon} /><strong>{item.title}</strong><small>{item.exercises.length} ejercicios</small>
         </button>)}</div>}
+      </>}
     </section>
     <RoutineHistory api={api} memberId={memberId} users={data.users} revision={workoutRevision} />
     {activeRoutine && <WorkoutRecordDialog key={activeRoutine.id} api={api} routine={activeRoutine} catalog={data.exercises}

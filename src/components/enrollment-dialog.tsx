@@ -42,7 +42,7 @@ export function useEnrollmentDialog() {
 export function EnrollmentDialog({ ticket, plans, dismiss, onFailed, onClosed }: {
   ticket: Ticket; plans: TrainingPlan[]; dismiss: () => void; onFailed: () => void; onClosed: (pin: string, homeCode: string) => void;
 }) {
-  return <DashboardDialog title="Agregar inscripción" close={dismiss}>
+  return <DashboardDialog title="Agregar inscripción" close={dismiss} contentClassName="compact-form-dialog">
     <TicketForm key={ticket.id} id={ticket.id} draft={ticket.draft} plans={plans} onFailed={onFailed} onClosed={onClosed} />
   </DashboardDialog>;
 }

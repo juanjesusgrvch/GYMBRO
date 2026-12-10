@@ -16,6 +16,7 @@ import { Loading, Notice } from "./shared";
 import { Pager, useWorkoutHistory } from "./workout-history";
 import { setLabel, WorkoutRecordDialog } from "./workout-record";
 import { trainingTone } from "@/lib/training-tone";
+import { HaloTabs, HaloTabsIndicator, HaloTabsList, HaloTabsTrigger } from "./ui/halo-tabs";
 
 const facets = [
   { key: "muscle", label: "Músculo", values: (exercise: CatalogExercise, variant: ExerciseVariant) =>
@@ -140,10 +141,13 @@ export function ExerciseDialog({ exercise, initialVariant, users, memberId, api,
       </div>
     </section>
     {exercise.variants.length > 1 && <ExerciseOptions exercise={exercise} value={variantId} onChange={(id) => { setVariantId(id); setPage(1); }} />}
-    <div className="routine-levels" role="group" aria-label="Detalles del ejercicio">
-      <button className="button button-secondary" type="button" aria-pressed={tab === "history"} onClick={() => setTab("history")}>Registro del ejercicio</button>
-      <button className="button button-secondary" type="button" aria-pressed={tab === "info"} onClick={() => setTab("info")}>Información</button>
-    </div>
+    <HaloTabs value={tab} onValueChange={(value) => setTab(String(value) as "history" | "info")}>
+      <HaloTabsList variant="outline" className="exercise-detail-tabs">
+        <HaloTabsTrigger value="history">Registro del ejercicio</HaloTabsTrigger>
+        <HaloTabsTrigger value="info">Información</HaloTabsTrigger>
+        <HaloTabsIndicator variant="pill" />
+      </HaloTabsList>
+    </HaloTabs>
     {tab === "history" ? <>
       {!memberId && <RoutineMemberPicker users={users} value={uid} api={api} onChange={(id) => { setUid(id); setPage(1); }} />}
       {exercise.variants.length > 1 && <div className="inline-check">

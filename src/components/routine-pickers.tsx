@@ -47,7 +47,7 @@ export function ChoiceInput({ label, placeholder, text, onChange, options, onCho
       onChange={(event) => { setIndex(-1); setOpen(true); onChange(event.target.value); }} onKeyDown={keyboard} /></label>
     {expanded && <ul id={base} role="listbox" aria-label={label} className="routine-picker-menu">
       {options.map((item, i) => <li key={item.id} role="presentation">
-        <button id={`${base}-${i}`} aria-selected={i === active} role="option" type="button" onClick={() => choose(item)}>
+        <button id={`${base}-${i}`} aria-selected={i === active} role="option" type="button" onMouseDown={(event) => event.preventDefault()} onClick={() => choose(item)}>
           {item.name}{item.detail && <small>{item.detail}</small>}
         </button>
       </li>)}

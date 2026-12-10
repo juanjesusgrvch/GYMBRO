@@ -19,6 +19,8 @@ export interface User extends UserIdentity {
   loginId: string;
   homeCode?: string;
   name: string;
+  photoUrl?: string | null;
+  photoPath?: string | null;
   gender: string | null;
   age?: number;
   dateOfBirth?: DateOnly | null;
@@ -186,7 +188,7 @@ export interface VariantProgress {
 export interface HomeData {
   gym: Gym;
   links: GymLinks;
-  user: Pick<User, "name" | "age" | "currentWeight" | "paymentExpiryDate" | "trainingPreferences">;
+  user: Pick<User, "name" | "age" | "currentWeight" | "paymentExpiryDate" | "trainingPreferences"> & { photoUrl?: string | null };
   today: DateOnly;
   membershipStatus: "active" | "expiring" | "expired" | "unregistered";
   attendanceToday: boolean;
@@ -305,7 +307,7 @@ export interface MemberRosterQuery extends MemberFilters {
   pin?: string;
 }
 
-export type MemberRosterRow = Pick<User, "id" | "name" | "paymentExpiryDate">;
+export type MemberRosterRow = Pick<User, "id" | "name" | "paymentExpiryDate"> & { photoUrl?: string | null };
 
 export interface MemberRosterPage {
   rows: MemberRosterRow[];
@@ -315,7 +317,7 @@ export interface MemberRosterPage {
 }
 
 export interface MemberDetail {
-  member: Pick<User, "id" | "name" | "paymentExpiryDate"> & Partial<Pick<User, "age" | "dateOfBirth" | "birthYear" | "gender" | "homeCode">>;
+  member: Pick<User, "id" | "name" | "paymentExpiryDate"> & Partial<Pick<User, "age" | "dateOfBirth" | "birthYear" | "gender" | "homeCode" | "photoUrl">>;
   routines: Routine[];
   canRevealPin: boolean;
   history?: { visits: string[]; payments: CollectionEntry[]; next: number | null };

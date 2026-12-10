@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronDown, ChevronUp, Minus, Plus, Trash2 } from "lucide-react";
+import { ChevronDown, ChevronUp, Minus, Pencil, Plus, Trash2 } from "lucide-react";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { errorMessage, type api as request } from "@/lib/api";
 import { searchExercises } from "@/lib/exercise-search";
@@ -10,6 +10,7 @@ import { ChoiceInput, RoutineMemberPicker } from "./routine-pickers";
 import { RoutineIconPicker } from "./routine-icons";
 import { HaloTabs, HaloTabsIndicator, HaloTabsList, HaloTabsTrigger } from "./ui/halo-tabs";
 import { Notice } from "./shared";
+import { ExerciseMediaImage } from "./exercise-media-image";
 
 export function useEditor(api: typeof request, action: string, refresh: () => Promise<void>, onSaved: (id: string) => void) {
   const [busy, setBusy] = useState(false);
@@ -74,13 +75,15 @@ const emptyLine = (key: number): DraftLine => ({
 
 export function RoutineEditor({ data, routine, suggestion, initialUserId, refresh, onSaved, onCancel, api, memberId }: {
   data: Pick<AdminData, "exercises" | "users">; routine?: Routine; suggestion?: RoutineSuggestion; initialUserId?: string;
-  refresh: () => Promise<void>; onSaved: (id: string) => void; onCancel?: () => void; api: typeof request; memberId?: string;
+  refresh: () => Promise<void>; onSaved: (id: string) => void; onDeleted?: () => void; onCancel?: () => void; api: typeof request; memberId?: string;
 }) {
   const { save, busy, message } = useEditor(api, memberId ? "member-routine" : "routine", refresh, onSaved);
   const [target, setTarget] = useState(routine?.userId ?? memberId ?? initialUserId ?? "");
   const [icon, setIcon] = useState(routine?.icon ?? suggestion?.icon ?? routineIcons[0]);
   const [error, setError] = useState("");
   const [preferred, setPreferred] = useState<RoutinePreference[]>([]);
+  const [expandedLine, setExpandedLine] = useState<number | null>(routine ? null : 0);
+  const [deleting, setDeleting] = useState(false);
   const [items, setItems] = useState<DraftLine[]>(() => {
     if (routine) return routine.exercises.map((item, key) => {
       const exercise = data.exercises.find(({ id }) => id === item.baseExerciseId) ?? item.exerciseSnapshot;
@@ -148,23 +151,46 @@ export function RoutineEditor({ data, routine, suggestion, initialUserId, refres
       {!memberId && <RoutineMemberPicker users={data.users} value={target} onChange={setTarget} api={api} disabled={Boolean(routine)} />}
     </div>
     <fieldset className="repeat-fields" disabled={busy}><legend>Ejercicios de la rutina</legend>
-      {items.map((item, index) => <RoutineExerciseLine key={item.key} item={item} index={index} catalog={data.exercises}
-        preferred={preferred} update={(fields) => update(item.key, fields)}
-        moveUp={index > 0 ? () => move(item.key, -1) : undefined} moveDown={index < items.length - 1 ? () => move(item.key, 1) : undefined}
-        remove={items.length > 1 ? () => setItems(items.filter((other) => other.key !== item.key)) : undefined} />)}
+      {items.map((item, index) => {
+        const exercise = data.exercises.find(({ id }) => id === item.exerciseId) ?? item.snapshot;
+        const compact = Boolean(routine) && expandedLine !== item.key;
+        return compact ? <article className="assigned-routine-exercise-summary" key={item.key}>
+          <div><strong>{exercise?.name ?? "Ejercicio"}</strong><small>{item.variantName}{item.implement ? ` · ${item.implement}` : ""} · {item.targetSets} series</small></div>
+          <div className="staff-key-actions">
+            <button className="button button-secondary" type="button" aria-label={`Editar ${exercise?.name ?? "ejercicio"}`} onClick={() => setExpandedLine(item.key)}><Pencil size={16} /> Editar</button>
+            {items.length > 1 && <button className="button button-quiet" type="button" aria-label={`Quitar ${exercise?.name ?? "ejercicio"}`} onClick={() => setItems(items.filter((other) => other.key !== item.key))}><Trash2 size={16} /> Quitar</button>}
+          </div>
+        </article> : <div key={item.key} className="assigned-routine-exercise-editing">
+          {routine && <div className="desk-heading"><strong>Ejercicio {index + 1}</strong><button type="button" className="button button-quiet" onClick={() => setExpandedLine(null)}>Listo</button></div>}
+          <RoutineExerciseLine item={item} index={index} catalog={data.exercises}
+            preferred={preferred} update={(fields) => update(item.key, fields)}
+            hideTitle={Boolean(routine)}
+            moveUp={index > 0 ? () => move(item.key, -1) : undefined} moveDown={index < items.length - 1 ? () => move(item.key, 1) : undefined}
+            remove={items.length > 1 ? () => setItems(items.filter((other) => other.key !== item.key)) : undefined} />
+        </div>;
+      })}
       <button className="button button-secondary" type="button" disabled={items.length >= 30}
-        onClick={() => setItems([...items, emptyLine(nextKey.current++)])}><Plus size={18} /> Agregar ejercicio</button>
+        onClick={() => { const next = emptyLine(nextKey.current++); setItems([...items, next]); setExpandedLine(next.key); }}><Plus size={18} /> Agregar ejercicio</button>
     </fieldset>
     {error && <Notice>{error}</Notice>}
     <div className="staff-key-actions">
       <EditorStatus busy={busy} message={message} />
       {onCancel && <button className="button button-secondary" type="button" disabled={busy} onClick={onCancel}>Cancelar</button>}
+      {routine && !memberId && <button className="button button-quiet routine-delete-action" type="button" disabled={busy || deleting}
+        onClick={async () => {
+          if (!window.confirm(`¿Eliminar la rutina «${routine.routineName}» de este socio?`)) return;
+          setDeleting(true); setError("");
+          try { await api("routine-delete", { id: routine.id, userId: routine.userId }); await refresh(); onCancel?.(); }
+          catch (reason) { setError(errorMessage(reason)); }
+          finally { setDeleting(false); }
+        }}>{deleting ? "Eliminando…" : "Eliminar rutina asignada"}</button>}
     </div>
   </form>;
 }
 
-function RoutineExerciseLine({ item, index, catalog, preferred, update, moveUp, moveDown, remove }: {
+function RoutineExerciseLine({ item, index, catalog, preferred, update, moveUp, moveDown, remove, hideTitle }: {
   item: DraftLine; index: number; catalog: CatalogExercise[]; preferred: RoutinePreference[];
+  hideTitle?: boolean;
   update: (fields: Partial<DraftLine>) => void; moveUp?: () => void; moveDown?: () => void; remove?: () => void;
 }) {
   const base = useId();
@@ -203,15 +229,22 @@ function RoutineExerciseLine({ item, index, catalog, preferred, update, moveUp, 
   }
 
   return <div className="routine-editor-item editor">
-    <div className="routine-editor-title"><strong>Ejercicio {index + 1}</strong><div className="routine-reorder-actions">
+    {!hideTitle && <div className="routine-editor-title"><strong>Ejercicio {index + 1}</strong><div className="routine-reorder-actions">
       <button className="button button-quiet" type="button" aria-label={"Mover ejercicio " + (index + 1) + " arriba"} disabled={!moveUp} onClick={moveUp}><ChevronUp size={17} /></button>
       <button className="button button-quiet" type="button" aria-label={"Mover ejercicio " + (index + 1) + " abajo"} disabled={!moveDown} onClick={moveDown}><ChevronDown size={17} /></button>
       {remove && <button className="button button-quiet" type="button" aria-label={"Quitar ejercicio " + (index + 1)} onClick={remove}><Trash2 size={16} /></button>}
-    </div></div>
+    </div></div>}
     <ChoiceInput label="Ejercicio" text={query} placeholder="Buscar o reemplazar ejercicio"
       onChange={(text) => { setQuery(text); update({ exerciseId: "", snapshot: undefined }); }}
       options={result.slice(0, 12).map(({ exercise: option }) => ({ id: option.id, name: option.name, detail: option.muscleGroup }))}
       onChoose={({ id, name }) => pick(id, name)} />
+    {exercise && (() => {
+      const chosen = exercise.variants.find((variant) => variant.variantName === item.variantName && (variant.implement ?? "") === item.implement)
+        ?? exercise.variants.find((variant) => variant.variantName === item.variantName);
+      const media = chosen?.mediaReferenceId ?? chosen?.iconUrl ?? exercise.mediaReferenceId ?? exercise.iconUrl;
+      return media ? <div className="routine-exercise-media-preview"><ExerciseMediaImage referenceId={chosen?.mediaReferenceId ?? exercise.mediaReferenceId}
+        src={chosen?.iconUrl ?? exercise.iconUrl} alt={`Demostración de ${exercise.name}`} /></div> : null;
+    })()}
     <div className="editor-grid routine-exercise-fields">
       <div className="routine-choice-group"><span className="field-caption">Variante</span>
         <HaloTabs value={item.variantName} onValueChange={(next) => { if (next) chooseVariant(String(next)); }}>

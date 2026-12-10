@@ -3,6 +3,7 @@ import type { StaffRole } from "@/lib/access";
 import type { CollectionEntry, DateOnly, GymMetrics, MemberDetail, MemberRosterPage, MemberRosterQuery, ReceptionDay, RenewalMember, Routine, User } from "@/lib/models";
 import { addCalendarDays, ageFromBirthDate, gymDate, isExpired } from "@/lib/rules";
 import { RequestError } from "./errors";
+import { memberPhotoUrl } from "./member-photo";
 import { gymCollection } from "./gyms";
 import { db } from "./firebase";
 import { revealPin } from "./pin-vault";
@@ -92,7 +93,7 @@ export async function receptionMonth(gymId: string, from: DateOnly, to: DateOnly
 
 async function registeredMembers(gymId: string) {
   const data = await gymCollection(gymId, "users").orderBy("name")
-    .select("name", "loginId", "archived", "paymentExpiryDate", "age", "birthYear", "dateOfBirth", "gender", "lastPlanId").get();
+    .select("name", "loginId", "archived", "paymentExpiryDate", "age", "birthYear", "dateOfBirth", "gender", "lastPlanId", "photoPath").get();
   return data.docs.filter((doc) => typeof doc.get("loginId") === "string");
 }
 
@@ -143,9 +144,10 @@ export async function dashboardRoster(gymId: string, filters: MemberRosterQuery)
   const pageCount = Math.max(1, Math.ceil(total / perPage));
   const page = Math.min(filters.page, pageCount);
   const start = (page - 1) * perPage;
-  const rows = matches.slice(start, start + perPage).map((doc) => ({
+  const rows = await Promise.all(matches.slice(start, start + perPage).map(async (doc) => ({
     id: doc.id, name: doc.get("name") as string, paymentExpiryDate: doc.get("paymentExpiryDate") as DateOnly | null ?? null,
-  }));
+    photoUrl: await memberPhotoUrl(doc.get("photoPath") as string | undefined),
+  })));
   return { page, pageCount, total, rows };
 }
 
@@ -156,7 +158,8 @@ async function accessibleMember(gymId: string, uid: string) {
 export async function dashboardMember(gymId: string, uid: string, page: number): Promise<MemberDetail> {
   const user = await accessibleMember(gymId, uid);
   const member = { id: uid, name: user.name, age: age(user), birthYear: user.birthYear, dateOfBirth: user.dateOfBirth,
-    gender: gender(user.gender), paymentExpiryDate: user.paymentExpiryDate ?? null, homeCode: user.homeCode };
+    gender: gender(user.gender), paymentExpiryDate: user.paymentExpiryDate ?? null, homeCode: user.homeCode,
+    photoUrl: await memberPhotoUrl(user.photoPath) };
   const docs = await gymCollection(gymId, "routines").where("userId", "==", uid).get();
   const routines = docs.docs.map((doc) => doc.data() as Routine).sort((a, b) => a.routineName.localeCompare(b.routineName, "es"));
   const offset = page * pageSize;
@@ -169,6 +172,20 @@ export async function dashboardMember(gymId: string, uid: string, page: number):
     payments: paid.slice(0, pageSize),
     next: attendance.size > pageSize || paid.length > pageSize ? page + 1 : null,
   } };
+}
+
+export async function dashboardMemberHistory(gymId: string, uid: string, kind: "attendance" | "payments", page: number,
+  from?: DateOnly, to?: DateOnly) {
+  await accessibleMember(gymId, uid);
+  const collection = gymCollection(gymId, kind === "attendance" ? "attendanceLogs" : "renewalOperations");
+  let query: Query = collection.where("userId", "==", uid);
+  if (from) query = query.where("date", ">=", localMidnight(from));
+  if (to) query = query.where("date", "<", localMidnight(addCalendarDays(to, 1)));
+  const result = await query.orderBy("date", "desc").offset(page * pageSize).limit(pageSize + 1).get();
+  const docs = result.docs.slice(0, pageSize);
+  return kind === "attendance"
+    ? { rows: docs.flatMap((doc) => readDate(doc) ? [{ id: doc.id, date: readDate(doc)! }] : []), page, next: result.size > pageSize }
+    : { rows: docs.map(payment), page, next: result.size > pageSize };
 }
 
 export async function dashboardPin(gymId: string, uid: string) {

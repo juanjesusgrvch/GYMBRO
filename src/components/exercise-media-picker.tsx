@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, Image as ImageIcon, Search } from "lucide-react";
+import { Check, Image as ImageIcon, Pencil, Search } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import { errorMessage, type api as request } from "@/lib/api";
 import type { CatalogExercise, ExerciseMediaReference } from "@/lib/models";
@@ -54,8 +54,9 @@ function Thumbnail({ id, src, alt, className = "" }: { id?: string; src?: string
   return <ExerciseMediaImage referenceId={id} src={src} alt={alt} className={className} />;
 }
 
-export function ExerciseMediaPicker({ exercise, api, refresh }: {
+export function ExerciseMediaPicker({ exercise, api, refresh, scope = "global" }: {
   exercise: CatalogExercise; api: typeof request; refresh: () => Promise<void>;
+  scope?: "gym" | "global";
 }) {
   const [open, setOpen] = useState(false);
   const [references, setReferences] = useState<ExerciseMediaReference[]>();
@@ -111,7 +112,7 @@ export function ExerciseMediaPicker({ exercise, api, refresh }: {
     setBusy(true);
     setError("");
     try {
-      await api("exercise-media-reference", { id: exercise.id, variantId: variant.variantId, referenceId: selected.id });
+      await api("exercise-media-reference", { id: exercise.id, variantId: variant.variantId, referenceId: selected.id, scope });
       setNotice(`Imagen asignada a ${variant.variantName}.`);
       setAssignedImages((previous) => ({ ...previous, [variant.variantId]: selected.id }));
       changed.current = true;
@@ -131,8 +132,9 @@ export function ExerciseMediaPicker({ exercise, api, refresh }: {
         : <span className="exercise-media-unavailable"><ImageIcon size={22} aria-hidden /></span>}
       <div><strong>{variant?.variantName ?? "Sin variantes"}</strong>
         <small>{currentIsGif ? "GIF animado · " : ""}{variant?.implement ?? exercise.muscleGroup} · {hasCurrent ? "Vista previa asignada" : "Sin imagen para esta variante"}</small></div>
-      <button className="button button-secondary" type="button" disabled={!variant} onClick={() => void openPicker()}>
-        {hasCurrent ? "Cambiar imagen" : "Elegir imagen"}
+      <button className="button button-secondary exercise-media-edit-button" type="button" aria-label={hasCurrent ? "Cambiar imagen" : "Elegir imagen"}
+        title={hasCurrent ? "Cambiar imagen" : "Elegir imagen"} disabled={!variant} onClick={() => void openPicker()}>
+        <Pencil size={17} aria-hidden />
       </button>
     </div>
     {notice && <Notice kind="success">{notice}</Notice>}
