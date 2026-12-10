@@ -9,7 +9,7 @@ import { Loading, Notice } from "./shared";
 
 type MemberAccount = { name: string; dateOfBirth: string | null; homeCode: string; pin: string | null; photoUrl?: string | null };
 
-export function MemberProfile({ api = request }: { api?: typeof request }) {
+export function MemberProfile({ api = request, onLogout }: { api?: typeof request; onLogout?: () => void }) {
   const [open, setOpen] = useState(false);
   const [account, setAccount] = useState<MemberAccount>();
   const [name, setName] = useState("");
@@ -68,7 +68,7 @@ export function MemberProfile({ api = request }: { api?: typeof request }) {
   return <>
     <button className="member-account-trigger" type="button" aria-label="Abrir cuenta del socio" title="Cuenta del socio"
       onClick={() => setOpen(true)}><UserRound size={19} aria-hidden /></button>
-    {open && <DashboardDialog title="Cuenta del socio" close={() => setOpen(false)}>
+    {open && <DashboardDialog title="Cuenta del socio" close={() => setOpen(false)} actions={onLogout && <button className="button button-quiet" type="button" onClick={onLogout}>Salir</button>}>
       {!account && !error && <Loading label="Cargando cuenta…" />}
       {error && <Notice>{error}</Notice>}
       {account && <form className="editor" onSubmit={(event) => void save(event)}>

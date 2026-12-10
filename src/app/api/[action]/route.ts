@@ -11,7 +11,7 @@ import { deleteExercise, listExerciseMediaReferences, listGlobalExercises, saveE
 import { localExerciseMediaBatch } from "@/server/exercise-media";
 import { RequestError } from "@/server/errors";
 import { adminAuth } from "@/server/firebase";
-import { archiveMember, checkIn, home, member, memberAccount, memberAttendance, renew, saveMember, saveMemberAccount } from "@/server/members";
+import { archiveMember, checkIn, home, member, memberAccount, memberAttendance, renew, saveMember, saveMemberAccount, saveTrainingPreferences } from "@/server/members";
 import { closeTicket, desk, enrollmentDraft, newTicket, rememberFailedEnrollment, reservePin } from "@/server/enrollment";
 import { gyms, provisionStaff, requireGym, requireQr, rotateGymQr, rotateStaffKey, saveGym, staffAccounts } from "@/server/gyms";
 import { gymLinkKeys, gymLinkLabels, isGymLink, type GymLinkKey } from "@/lib/gym-links";
@@ -382,6 +382,10 @@ async function handle(request: NextRequest, action: string, input: unknown) {
   if (action !== "home") await member(user.uid, gymId);
   switch (action) {
     case "routine-suggestions": return routineSuggestions();
+    case "training-preferences-save": return saveTrainingPreferences(user.uid, gymId, z.object({
+      level: z.enum(["Básico", "Intermedio", "Avanzado"]),
+      blocks: z.array(z.enum(["Empuje", "Tracción", "Piernas", "Core", "Cardio"])).min(1).max(5),
+    }).parse(input));
     case "routine-preferences": return routinePreferences(gymId, user.uid);
     case "member-routine": return saveRoutine({ ...routineInput.omit({ userId: true }).parse(input), userId: user.uid },
       gymId, { uid: user.uid, member: true });

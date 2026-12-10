@@ -47,7 +47,7 @@ export function ChoiceInput({ label, placeholder, text, onChange, options, onCho
       onChange={(event) => { setIndex(-1); setOpen(true); onChange(event.target.value); }} onKeyDown={keyboard} /></label>
     {expanded && <ul id={base} role="listbox" aria-label={label} className="routine-picker-menu">
       {options.map((item, i) => <li key={item.id} role="presentation">
-        <button id={`${base}-${i}`} aria-selected={i === active} role="option" type="button" onMouseDown={(event) => event.preventDefault()} onClick={() => choose(item)}>
+        <button id={`${base}-${i}`} aria-selected={i === active} role="option" type="button" onPointerDown={(event) => event.preventDefault()} onMouseDown={(event) => event.preventDefault()} onClick={() => choose(item)}>
           {item.name}{item.detail && <small>{item.detail}</small>}
         </button>
       </li>)}
@@ -55,14 +55,14 @@ export function ChoiceInput({ label, placeholder, text, onChange, options, onCho
   </div>;
 }
 
-export function RoutineMemberPicker({ users, value, onChange, api, disabled }: {
-  users: AdminData["users"]; value: string; onChange: (id: string) => void; api: typeof request; disabled?: boolean;
+export function RoutineMemberPicker({ users, value, onChange, api, disabled, allowPin = true }: {
+  users: AdminData["users"]; value: string; onChange: (id: string) => void; api: typeof request; disabled?: boolean; allowPin?: boolean;
 }) {
   const [query, setQuery] = useState(users.find(({ id }) => id === value)?.name ?? "");
   const [error, setError] = useState("");
   const [searching, setSearching] = useState(false);
   const pendingSearch = useRef(0);
-  const exactPin = /^\d{4}$/.test(query.trim());
+  const exactPin = allowPin && /^\d{4}$/.test(query.trim());
   const candidates = exactPin ? [] : users.filter(({ name }) => normalizeRoutineLabel(name).includes(normalizeRoutineLabel(query))).slice(0, 12);
 
   function pick(item: Choice) {
@@ -86,7 +86,7 @@ export function RoutineMemberPicker({ users, value, onChange, api, disabled }: {
 
   if (disabled) return <label>Socio<input readOnly value={users.find(({ id }) => id === value)?.name ?? "Socio asignado"} /></label>;
   return <div className="editor">
-    <ChoiceInput label="Socio por nombre o PIN" placeholder="Escribí un nombre o un PIN de 4 dígitos" text={query}
+    <ChoiceInput label="Socio" placeholder="Buscar socio registrado" text={query}
       onChange={(text) => { pendingSearch.current++; setSearching(false); setQuery(text); setError(""); onChange(""); }}
       options={candidates} onChoose={pick} />
     {exactPin && <button className="button button-secondary" type="button" disabled={searching} onClick={() => void findPin()}>

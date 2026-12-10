@@ -1,6 +1,6 @@
 "use client";
 
-import { Dumbbell, Minus, Plus } from "lucide-react";
+import { Dumbbell, Minus, Plus, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { errorMessage, type api as request } from "@/lib/api";
 import { variantLabel } from "@/lib/exercise-search";
@@ -142,7 +142,7 @@ function WorkoutPlan({ routine, catalog, sets, openExercise }: {
         const set = rows[index];
         if (!set) return <li className="series-incomplete" key={index}><span>Serie {index + 1}</span><strong>Faltan datos</strong></li>;
         const variant = exercise?.variants.find(({ variantId }) => variantId === set.variantId);
-        return <li key={index}><span>Serie {index + 1}{variant && " ? " + variantLabel(variant)}</span><strong>{setLabel(set)}</strong></li>;
+        return <li key={index}><span>Serie N° {index + 1}{variant && <small className="series-variant">{variantLabel(variant)}</small>}</span><strong>{setLabel(set)}</strong></li>;
       })}</ol>}
     </section>;
   })}</div>;
@@ -267,9 +267,9 @@ function WorkoutExerciseRows({ exercise, item, rows, change, busy, openExercise 
       return <div className={`workout-series-row ${weighted ? "with-weight" : "without-weight"}`} key={index}>
         <strong className="workout-series-number">Serie N° {index + 1}</strong>
         {weighted && <label><span className="sr-only">Peso (kg)</span><input inputMode="decimal" pattern="[0-9]+([.,][0-9]+)?"
-          value={row.weight} onChange={(event) => update(index, { weight: event.target.value })} placeholder="0" /></label>}
+          value={row.weight} onChange={(event) => update(index, { weight: event.target.value })} placeholder="Peso (kg)" /></label>}
         <div className="editor">
-          <label className="sr-only" htmlFor={`reps-${slotKey(item)}-${index}`}>{unit ? `Cantidad (${unit})` : "Repeticiones"}</label>
+          <label htmlFor={`reps-${slotKey(item)}-${index}`}>{unit ? `Cantidad (${unit})` : "Repeticiones"}</label>
           <div className="workout-stepper">
             <button className="button button-secondary" type="button" aria-label={`Restar una unidad de la serie ${index + 1}`}
               onClick={() => update(index, { reps: String(Math.max(1, Number(row.reps || 1) - 1)) })}><Minus size={16} /></button>
@@ -279,8 +279,8 @@ function WorkoutExerciseRows({ exercise, item, rows, change, busy, openExercise 
               onClick={() => update(index, { reps: String(Math.min(1000, Number(row.reps || 0) + 1)) })}><Plus size={16} /></button>
           </div>
         </div>
-        {rows.length > 1 && <button className="button button-quiet" type="button" onClick={() => change(rows.filter((_, position) => position !== index))}>
-          Quitar serie {index + 1}
+        {rows.length > 1 && <button className="button button-quiet workout-remove-series" type="button" aria-label={`Quitar serie ${index + 1}`} title="Quitar serie" onClick={() => change(rows.filter((_, position) => position !== index))}>
+          <Trash2 size={17} aria-hidden />
         </button>}
       </div>;
     })}

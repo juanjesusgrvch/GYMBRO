@@ -5,6 +5,8 @@ import Link from "next/link";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api, errorMessage, gymApi } from "@/lib/api";
 import { attendanceChannel } from "@/lib/access";
+import { clientAuth } from "@/lib/firebase-client";
+import { signOut } from "firebase/auth";
 import { gymLinkKeys, gymLinkLabels, type GymLinks } from "@/lib/gym-links";
 import type { HomeData } from "@/lib/models";
 import { RoutineWorkspace } from "./routine-workspace";
@@ -148,14 +150,14 @@ function MemberHome({ sessionId, uid, gymId, mode }: { sessionId: string; uid: s
     };
   }, [day, gymId, request]);
 
-  return <Shell area={mode === "gym" ? "En el gimnasio" : "Desde casa"} mode={mode} showArea footer={<MemberLinks links={data?.links} />}>
+  return <Shell area={mode === "gym" ? "En el gimnasio" : "Desde casa"} title={data?.gym.name} mode={mode} showArea
+    actions={<MemberProfile api={request} onLogout={() => void signOut(clientAuth(mode))} />} footer={<MemberLinks links={data?.links} />}>
     {error ? <><Notice>{error}</Notice><button className="button button-secondary" onClick={() => { setError(""); retry(attempt + 1); }}>Reintentar</button></>
       : !data ? <Loading /> : <>
         {showWelcome && <Welcome data={data} onDismiss={dismissWelcome} />}
         <section className="hero">
           <div>
-            <p className="section-tag"><span /> Hola, {data.user.name.split(" ")[0]}</p>
-            <h1 ref={heading} tabIndex={-1}>{data.gym.name}</h1>
+            <h1 ref={heading} tabIndex={-1}>Hola, {data.user.name.split(" ")[0]}</h1>
             <p className={`member-online${data.attendanceToday ? " member-online-active" : ""}`}>
               <span aria-hidden /> {data.attendanceToday ? "Online · Ingreso de hoy registrado" : "Sin ingreso hoy"}
             </p>
@@ -184,7 +186,6 @@ function MemberHome({ sessionId, uid, gymId, mode }: { sessionId: string; uid: s
         <nav className="admin-tabs" aria-label="Mi entrenamiento">
           <button type="button" aria-pressed={tab === "routines"} onClick={() => setTab("routines")}><ClipboardList size={19} /> Rutinas</button>
           <button type="button" aria-pressed={tab === "exercises"} onClick={() => setTab("exercises")}><Dumbbell size={19} /> Ejercicios</button>
-          <MemberProfile api={request} />
         </nav>
         {tab === "routines" ? <RoutineWorkspace api={request} memberId={uid} data={{ ...data, users: [] }}
           initialPreferences={data.user.trainingPreferences}

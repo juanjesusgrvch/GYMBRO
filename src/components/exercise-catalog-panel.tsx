@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronRight, Dumbbell, Eye, Image as ImageIcon } from "lucide-react";
+import { ChevronRight, Dumbbell, Eye, Filter, Image as ImageIcon } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { type api as request } from "@/lib/api";
 import { searchExercises, variantLabel } from "@/lib/exercise-search";
@@ -40,6 +40,7 @@ export function ExerciseCatalogPanel({ api, exercises, users = [], memberId, act
   const [selected, setSelected] = useState<{ exerciseId: string; variantId: string }>();
   const [tracked, setTracked] = useState<string[]>([]);
   const [revision, setRevision] = useState(0);
+  const [filtersOpen, setFiltersOpen] = useState(false);
 
   useEffect(() => {
     if (!memberId) return;
@@ -78,7 +79,9 @@ export function ExerciseCatalogPanel({ api, exercises, users = [], memberId, act
   return <section className="admin-panel editor module-accent-exercises">
     <div className="desk-heading"><h2>Ejercicios</h2>{actions}</div>
     <ExerciseSearch query={query} count={matches.length} onChange={(value) => { setQuery(value); setPage(1); }} />
-    <div className="exercise-facets">
+    <div className="exercise-filter-toolbar"><span className="field-caption">Buscar ejercicios</span><button className="button button-secondary" type="button" onClick={() => setFiltersOpen(true)}><Filter size={17} aria-hidden /> Filtros</button></div>
+    {filtersOpen && <DashboardDialog title="Filtros de ejercicios" close={() => setFiltersOpen(false)} leading={<Filter size={20} aria-hidden />}>
+      <div className="exercise-facets">
       {facets.map(({ key, label }) => {
         const values = [...(options.get(key) ?? [])].sort(collator.compare);
         const value = filters[key] ?? "";
@@ -86,7 +89,9 @@ export function ExerciseCatalogPanel({ api, exercises, users = [], memberId, act
           options={[...(value && !values.includes(value) ? [{ value, label: value }] : []), ...values.map((option) => ({ value: option, label: option }))]}
           onChange={(next) => { setFilters({ ...filters, [key]: next }); setPage(1); }} />;
       })}
-    </div>
+      </div>
+      <button className="button button-secondary" type="button" onClick={() => { setFilters({}); setPage(1); setFiltersOpen(false); }}>Limpiar filtros</button>
+    </DashboardDialog>}
     {Object.values(filters).some(Boolean) && <button className="button button-secondary" type="button"
       onClick={() => { setFilters({}); setPage(1); }}>Limpiar filtros</button>}
     {matches.length ? <ul className="workout-record-list">
@@ -125,6 +130,7 @@ export function ExerciseDialog({ exercise, initialVariant, users, memberId, api,
   const { result, error } = useWorkoutHistory(api, tab === "history" ? uid : "", !memberId, page, revision, exercise.id, historyVariant);
   return <DashboardDialog title={exercise.name} close={close} leading={<Dumbbell size={20} aria-hidden />}>
     <section className="exercise-detail-summary">
+      <div className="exercise-detail-thumbnail">{previewUrl ? <ExerciseMediaImage referenceId={previewReference} src={previewUrl} alt="" /> : <ImageIcon size={28} aria-hidden />}</div>
       <div className="exercise-detail-text-columns">
         <span className={`exercise-muscle-tag training-tone-${trainingTone([variant?.primaryMuscle, exercise.muscleGroup, ...(variant?.categories ?? []), ...(exercise.categories ?? [])])}`}>{variant?.primaryMuscle ?? exercise.muscleGroup}</span>
         <p>{variant ? variantLabel(variant) : exercise.muscleGroup}</p>

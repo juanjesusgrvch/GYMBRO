@@ -40,16 +40,20 @@ export function RoutineWorkspace({ data, api, refresh, memberId, initialTargetId
   const [workoutRevision, setWorkoutRevision] = useState(0);
   const [trainingPreferences, setTrainingPreferences] = useState<TrainingPreferences>();
   const [guideOpen, setGuideOpen] = useState(false);
+  const [guideStep, setGuideStep] = useState<1 | 2 | 3>(1);
   const [suggestionsOpen, setSuggestionsOpen] = useState(false);
   const [sharingRoutine, setSharingRoutine] = useState<Routine>();
   const [sharePin, setSharePin] = useState("");
   const [shareBusy, setShareBusy] = useState(false);
   const [shareMessage, setShareMessage] = useState("");
+  const [assignedQuery, setAssignedQuery] = useState("");
+  const [assignedPage, setAssignedPage] = useState(1);
   const [guideLevel, setGuideLevel] = useState<RoutineLevel>("Básico");
   const [guideBlocks, setGuideBlocks] = useState<TrainingBlock[]>([]);
   const [guideBusy, setGuideBusy] = useState(false);
   const [guideError, setGuideError] = useState("");
   const [continueTrainingId, setContinueTrainingId] = useState("");
+  const [highlightRoutineId, setHighlightRoutineId] = useState("");
   const savedJustNow = useRef(false);
   const editor = useRef<HTMLDivElement>(null);
   const activeRoutine = data.routines.find(({ id }) => id === trainingId);
@@ -57,6 +61,10 @@ export function RoutineWorkspace({ data, api, refresh, memberId, initialTargetId
     const routines = data.routines.filter((routine) => routine.userId === user.id);
     return routines.length ? [{ ...user, routines }] : [];
   });
+  const assignedFiltered = membersWithRoutines.filter(({ name }) => normalizeRoutineLabel(name).includes(normalizeRoutineLabel(assignedQuery)));
+  const assignedPageCount = Math.max(1, Math.ceil(assignedFiltered.length / 6));
+  const assignedCurrentPage = Math.min(assignedPage, assignedPageCount);
+  const assignedVisible = assignedFiltered.slice((assignedCurrentPage - 1) * 6, assignedCurrentPage * 6);
   const recommendedRoutineId = useMemo(() => trainingPreferences
     ? recommendRoutine(data.routines, data.exercises, trainingPreferences) : data.routines[0]?.id ?? "", [data.routines, data.exercises, trainingPreferences]);
 
@@ -88,16 +96,23 @@ export function RoutineWorkspace({ data, api, refresh, memberId, initialTargetId
   }
 
   async function completeGuide() {
-    const preferences = { level: guideLevel, blocks: guideBlocks };
-    setGuideBusy(true);
-    setGuideError("");
-    try {
-      if (memberId && persistPreferences) await api("training-preferences-save", preferences);
-      setTrainingPreferences(preferences);
-      setGuideOpen(false);
-      if (memberId) try { sessionStorage.setItem(preferenceStorageKey(memberId), JSON.stringify(preferences)); } catch { /* Optional preference. */ }
-    } catch (reason) { setGuideError(errorMessage(reason)); }
-    finally { setGuideBusy(false); }
+    if (guideStep === 1) { setGuideStep(2); return; }
+    if (guideStep === 2) {
+      if (!guideBlocks.length) return;
+      const preferences = { level: guideLevel, blocks: guideBlocks };
+      setGuideBusy(true); setGuideError("");
+      try {
+        if (memberId && persistPreferences) await api("training-preferences-save", preferences);
+        setTrainingPreferences(preferences);
+        if (memberId) try { sessionStorage.setItem(preferenceStorageKey(memberId), JSON.stringify(preferences)); } catch { /* Optional preference. */ }
+        setGuideStep(3);
+      } catch (reason) { setGuideError(errorMessage(reason)); }
+      finally { setGuideBusy(false); }
+      return;
+    }
+    const firstSuggestion = suggestions?.find((item) => item.level === guideLevel);
+    setGuideOpen(false);
+    if (firstSuggestion) setPreview(firstSuggestion);
   }
 
   function beginRecommendedTraining() {
@@ -119,6 +134,13 @@ export function RoutineWorkspace({ data, api, refresh, memberId, initialTargetId
   useEffect(() => {
     if (editing) editor.current?.scrollIntoView({ block: "nearest" });
   }, [editing]);
+  useEffect(() => {
+    if (!highlightRoutineId) return;
+    const card = document.querySelector<HTMLElement>(`[data-routine-id="${highlightRoutineId}"]`);
+    card?.scrollIntoView({ behavior: "smooth", block: "center" });
+    const timer = window.setTimeout(() => setHighlightRoutineId(""), 2200);
+    return () => window.clearTimeout(timer);
+  }, [data.routines, highlightRoutineId]);
 
   async function saved() {
     await refresh();
@@ -142,6 +164,8 @@ export function RoutineWorkspace({ data, api, refresh, memberId, initialTargetId
   return <div className="routine-workspace">
     <section className="admin-panel editor module-accent-routines">
       <div className="desk-heading"><h2>{memberId ? "Mis rutinas" : "Rutinas asignadas"}</h2>
+        {!memberId && <label className="routine-assigned-search"><span className="sr-only">Buscar socio</span><input type="search" value={assignedQuery} placeholder="Buscar socio"
+          onChange={(event) => { setAssignedQuery(event.target.value); setAssignedPage(1); }} /></label>}
         <button className="button button-primary" type="button" onClick={() => start({})}><Plus size={18} aria-hidden /> Nueva rutina</button>
       </div>
       {message && <Notice kind="success">{message}</Notice>}
@@ -159,7 +183,8 @@ export function RoutineWorkspace({ data, api, refresh, memberId, initialTargetId
         <form className="editor" onSubmit={async (event) => {
           event.preventDefault(); setShareBusy(true); setShareMessage("");
           try {
-            const target = await api<{ id: string; name: string }>("renewal-member", { pin: sharePin });
+            const target = data.users.find(({ id }) => id === sharePin);
+            if (!target) throw new Error("Seleccioná un socio de la lista.");
             await api("routine", { userId: target.id, routineName: `${sharingRoutine.routineName} (copia)`, icon: sharingRoutine.icon,
               exercises: sharingRoutine.exercises.map((item) => ({ baseExerciseId: item.baseExerciseId, defaultVariantId: item.defaultVariantId,
                 targetSets: item.targetSets, restSeconds: item.restSeconds, setGoal: item.setGoal })) });
@@ -167,23 +192,22 @@ export function RoutineWorkspace({ data, api, refresh, memberId, initialTargetId
           } catch (reason) { setShareMessage(errorMessage(reason)); }
           finally { setShareBusy(false); }
         }}>
-          <label>PIN del socio<input value={sharePin} inputMode="numeric" pattern="[0-9]{4,12}" minLength={4} maxLength={12}
-            onChange={(event) => setSharePin(event.target.value.replace(/\D/g, "").slice(0, 12))} required /></label>
+          <RoutineMemberPicker users={data.users} value={sharePin} api={api} onChange={setSharePin} allowPin={false} />
           {shareMessage && <Notice>{shareMessage}</Notice>}
           <p className="muted">Se enviará una copia de «{sharingRoutine.routineName}» a ese socio.</p>
           <button className="button button-primary" type="submit" disabled={shareBusy || sharePin.length < 4}>{shareBusy ? "Asignando…" : "Asignar copia"}</button>
         </form>
       </DashboardDialog>}
       {memberId ? data.routines.length ? <div className="routine-tile-grid">{[...data.routines].sort((a, b) => scoreRoutine(b, data.exercises, trainingPreferences) - scoreRoutine(a, data.exercises, trainingPreferences)).map((routine) =>
-        <div className={`routine-tile-wrap${routine.id === recommendedRoutineId ? " routine-tile-recommended" : ""}`} key={routine.id} data-routine-id={routine.id}>
+        <div className={`routine-tile-wrap${routine.id === recommendedRoutineId ? " routine-tile-recommended" : ""}${routine.id === highlightRoutineId ? " routine-tile-highlight" : ""}`} key={routine.id} data-routine-id={routine.id}>
           <button className={`routine-tile training-tone-${routineTone(routine, data.exercises)}`} type="button" onClick={() => openTraining(routine.id)}>
             <RoutineIconDisplay icon={routine.icon} /><strong>{routine.routineName}</strong>
           </button>
           {routine.createdBy === memberId && <button className="button button-quiet routine-tile-edit" type="button"
             aria-label={`Editar ${routine.routineName}`} onClick={() => start({ routine })}><Pencil size={16} aria-hidden /></button>}
-        </div>)}</div> : <p className="muted">Todav?a no hay rutinas asignadas.</p>
-        : membersWithRoutines.length ? <div className="routine-member-groups" aria-label="Socios con rutinas">
-          {membersWithRoutines.map((user) => <details className="routine-member-group" key={user.id}>
+        </div>)}</div> : <p className="muted">Todavía no hay rutinas asignadas.</p>
+        : assignedVisible.length ? <><div className="routine-member-groups" aria-label="Socios con rutinas">
+          {assignedVisible.map((user) => <details className="routine-member-group" key={user.id}>
             <summary><span><strong>{user.name}</strong><small>{user.routines.length} {user.routines.length === 1 ? "rutina" : "rutinas"}</small></span>
               <ChevronRight size={18} aria-hidden /></summary>
             <div className="routine-member-cards">{user.routines.map((routine) =>
@@ -192,13 +216,13 @@ export function RoutineWorkspace({ data, api, refresh, memberId, initialTargetId
                 <RoutineIconDisplay icon={routine.icon} /><strong>{routine.routineName}</strong><small>{routine.exercises.length} ejercicios</small>
               </button>)}</div>
           </details>)}
-        </div> : <p className="muted">Todav?a no hay rutinas asignadas.</p>}
+        </div><div className="routine-pagination"><button className="button button-secondary" type="button" disabled={assignedCurrentPage <= 1} onClick={() => setAssignedPage((page) => page - 1)}>Anterior</button><span>Página {assignedCurrentPage} de {assignedPageCount}</span><button className="button button-secondary" type="button" disabled={assignedCurrentPage >= assignedPageCount} onClick={() => setAssignedPage((page) => page + 1)}>Siguiente</button></div></> : <p className="muted">Todavía no hay rutinas asignadas.</p>}
     </section>
     <section className="admin-panel editor module-accent-routines routine-suggestions-panel">
       <div className="desk-heading"><h2>Rutinas sugeridas</h2>
         <NeumorphButton type="button" intent="default" className="suggestions-toggle" aria-expanded={suggestionsOpen}
           onClick={() => setSuggestionsOpen((open) => !open)}>{suggestionsOpen ? "Ocultar" : "Ver"}
-          {suggestionsOpen ? <ChevronDown size={16} /> : <ChevronRight size={16} />}</NeumorphButton>
+          </NeumorphButton>
       </div>
       {suggestionsOpen && <>
       {error && <><Notice>{error}</Notice><button className="button button-secondary" type="button"
@@ -224,36 +248,41 @@ export function RoutineWorkspace({ data, api, refresh, memberId, initialTargetId
       }} saved={() => { savedJustNow.current = true; setWorkoutRevision((value) => value + 1); }} />}
     {preview && <RoutinePreview key={preview.id} data={data} api={api} suggestion={preview}
       options={suggestions?.filter(({ title }) => title === preview.title) ?? [preview]} memberId={memberId}
-      close={() => setPreview(undefined)} refresh={saved} edit={(target, selected) => start({ suggestion: selected, target })} />}
+      close={() => setPreview(undefined)} refresh={saved} edit={(target, selected) => start({ suggestion: selected, target })}
+      onAssigned={(id) => setHighlightRoutineId(id)} />}
     {memberId && !activeRoutine && !guideOpen && !editing && !preview && <div className="member-training-cta">
       <CosmicButton as="button" type="button" className="member-cosmic-cta" onClick={() => {
-        if (!trainingPreferences) setGuideOpen(true);
+        if (!trainingPreferences) { setGuideStep(1); setGuideOpen(true); }
         else beginRecommendedTraining();
       }}>
         {data.routines.some(({ id }) => id === continueTrainingId) ? "Continuar entrenamiento" : "Empezar a entrenar"}
       </CosmicButton>
     </div>}
     {guideOpen && <DashboardDialog title="Prepará tu entrenamiento" close={() => setGuideOpen(false)}
-      actions={<NeumorphButton type="button" intent="default" className="gym-neumorph-primary" loading={guideBusy} disabled={guideBusy || !guideBlocks.length}
-        onClick={() => void completeGuide()}>Ver mis rutinas</NeumorphButton>}>
+      actions={<NeumorphButton type="button" intent="default" className="gym-neumorph-primary" loading={guideBusy} disabled={guideBusy || (guideStep === 2 && !guideBlocks.length)}
+        onClick={() => void completeGuide()}>{guideStep === 1 ? "Continuar" : guideStep === 2 ? "Ver rutinas sugeridas" : "Asignar al perfil"}</NeumorphButton>}>
       <div className="training-guide">
         {guideError && <Notice>{guideError}</Notice>}
-        <ChoicePoll.Root value={guideLevel} onValueChange={(value) => setGuideLevel(String(value) as RoutineLevel)}>
+        {guideStep === 1 && <ChoicePoll.Root value={guideLevel} onValueChange={(value) => setGuideLevel(String(value) as RoutineLevel)}>
           <ChoicePoll.Header><ChoicePoll.Title>Nivel de entrenamiento</ChoicePoll.Title><ChoicePoll.Description>Elegí el nivel que mejor te represente.</ChoicePoll.Description></ChoicePoll.Header>
           <ChoicePoll.Options className="training-guide-options">
             {routineLevels.map((level) => <ChoicePoll.Option key={level} value={level}>
               <ChoicePoll.Indicator /><ChoicePoll.Label>{level}</ChoicePoll.Label>
             </ChoicePoll.Option>)}
           </ChoicePoll.Options>
-        </ChoicePoll.Root>
-        <ChoicePoll.Root value={guideBlocks} multiple onValueChange={(value) => setGuideBlocks((Array.isArray(value) ? value : [value]) as TrainingBlock[])}>
+        </ChoicePoll.Root>}
+        {guideStep === 2 && <ChoicePoll.Root value={guideBlocks} multiple onValueChange={(value) => setGuideBlocks((Array.isArray(value) ? value : [value]) as TrainingBlock[])}>
           <ChoicePoll.Header><ChoicePoll.Title>¿Qué bloques querés trabajar?</ChoicePoll.Title><ChoicePoll.Description>Podés elegir más de uno.</ChoicePoll.Description></ChoicePoll.Header>
           <ChoicePoll.Options className="training-guide-options">
             {trainingBlocks.map((block) => <ChoicePoll.Option key={block} value={block}>
               <ChoicePoll.Indicator /><ChoicePoll.Label>{block}</ChoicePoll.Label>
             </ChoicePoll.Option>)}
           </ChoicePoll.Options>
-        </ChoicePoll.Root>
+        </ChoicePoll.Root>}
+        {guideStep === 3 && <div className="routine-suggestion-modal-list">{suggestions?.filter((item) => item.level === guideLevel).map((item) =>
+          <button className="routine-tile" type="button" key={item.id} onClick={() => { setGuideOpen(false); setPreview(item); }}>
+            <RoutineIconDisplay icon={item.icon} /><strong>{item.title}</strong><small>{item.exercises.length} ejercicios</small>
+          </button>)}{!suggestions && <Loading />}</div>}
       </div>
     </DashboardDialog>}
   </div>;
@@ -293,15 +322,15 @@ function recommendRoutine(routines: Routine[], exercises: CatalogExercise[], pre
   return [...routines].sort((a, b) => scoreRoutine(b, exercises, preferences) - scoreRoutine(a, exercises, preferences))[0]?.id ?? "";
 }
 
-function RoutinePreview({ data, api, suggestion, options, memberId, close, refresh, edit }: {
+function RoutinePreview({ data, api, suggestion, options, memberId, close, refresh, edit, onAssigned }: {
   data: RoutineData; api: typeof request; suggestion: RoutineSuggestion; options: RoutineSuggestion[]; memberId?: string;
-  close: () => void; refresh: () => Promise<void>; edit: (target: string, selected: RoutineSuggestion) => void;
+  close: () => void; refresh: () => Promise<void>; edit: (target: string, selected: RoutineSuggestion) => void; onAssigned: (id: string) => void;
 }) {
   const [target, setTarget] = useState(memberId ?? "");
   const [selectedId, setSelectedId] = useState(suggestion.id);
   const selectedSuggestion = options.find(({ id }) => id === selectedId) ?? suggestion;
   const [exerciseDetail, setExerciseDetail] = useState<{ exercise: CatalogExercise; variantId: string }>();
-  const { save, busy, message } = useEditor(api, memberId ? "member-routine" : "routine", refresh, () => {});
+  const { save, busy, message } = useEditor(api, memberId ? "member-routine" : "routine", refresh, (id) => { onAssigned(id); });
   return <>
     <DashboardDialog title={suggestion.title} leading={<RoutineIconDisplay icon={selectedSuggestion.icon} />} close={close}
       actions={<button className="button button-secondary" type="button" disabled={busy} onClick={() => edit(target, selectedSuggestion)}><Pencil size={16} aria-hidden /> Editar rutina</button>}>
