@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronRight, Image as ImageIcon } from "lucide-react";
+import { ChevronRight, Dumbbell, Eye, Image as ImageIcon } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { type api as request } from "@/lib/api";
 import { searchExercises, variantLabel } from "@/lib/exercise-search";
@@ -123,21 +123,16 @@ export function ExerciseDialog({ exercise, initialVariant, users, memberId, api,
   const hasPreview = Boolean(previewUrl || previewReference);
   const historyVariant = filterVariant || exercise.variants.length === 1 ? variantId : undefined;
   const { result, error } = useWorkoutHistory(api, tab === "history" ? uid : "", !memberId, page, revision, exercise.id, historyVariant);
-  return <DashboardDialog title={exercise.name} close={close}>
-    <section className="exercise-detail-hero">
-      <div className="exercise-detail-image">
-        {previewUrl
-          ? <ExerciseMediaImage referenceId={previewReference} src={previewUrl} alt={`Vista previa de ${exercise.name}`} />
-          : <ImageIcon size={30} aria-hidden />}
-      </div>
-      <div className="exercise-detail-summary">
+  return <DashboardDialog title={exercise.name} close={close} leading={<Dumbbell size={20} aria-hidden />}>
+    <section className="exercise-detail-summary">
+      <div className="exercise-detail-text-columns">
         <span className={`exercise-muscle-tag training-tone-${trainingTone([variant?.primaryMuscle, exercise.muscleGroup, ...(variant?.categories ?? []), ...(exercise.categories ?? [])])}`}>{variant?.primaryMuscle ?? exercise.muscleGroup}</span>
         <p>{variant ? variantLabel(variant) : exercise.muscleGroup}</p>
-        <div className="exercise-detail-actions">
-          <button className="button button-secondary" type="button" disabled={!hasPreview}
-            onClick={() => setPreview(true)}>Ver vista previa</button>
-          {edit?.(exercise)}
-        </div>
+      </div>
+      <div className="exercise-detail-actions">
+        {edit?.(exercise)}
+        <button className="button button-secondary exercise-preview-icon" type="button" disabled={!hasPreview}
+          aria-label="Ver vista previa" title="Ver vista previa" onClick={() => setPreview(true)}><Eye size={18} aria-hidden /></button>
       </div>
     </section>
     {exercise.variants.length > 1 && <ExerciseOptions exercise={exercise} value={variantId} onChange={(id) => { setVariantId(id); setPage(1); }} />}

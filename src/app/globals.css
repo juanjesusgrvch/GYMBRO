@@ -575,6 +575,62 @@ a.tile:hover, .routine-link:hover { border-color: #687046; background: var(--sur
 .training-guide-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); gap: .55rem; }
 .training-guide-options [data-slot="choice-poll-option"] { min-height: 3.2rem; border: 1px solid var(--line); border-radius: .75rem; background: var(--surface); color: var(--ink); }
 .training-guide-options [data-selected="true"] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--surface)); }
+
+/* Compact dialogs, adaptive enrollment fields, and consistent halo tab geometry. */
+[data-slot="halo-tabs-list"] { border-radius: .35rem !important; }
+[data-slot="halo-tabs-list"] [role="tab"],
+[data-slot="halo-tabs-indicator"], [data-slot="halo-tabs-indicator"] > span { border-radius: .3rem !important; }
+.exercise-detail-tabs [data-slot="halo-tabs-indicator"] > span:first-child { background: var(--bg) !important; box-shadow: none !important; }
+.enrollment-tabs { width: 100%; max-width: 100%; display: grid !important; grid-template-columns: repeat(2, minmax(0, 1fr)); background: var(--surface) !important; }
+.enrollment-tabs [role="tab"] { min-width: 0; white-space: normal; text-align: center; }
+.enrollment-two-column { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .8rem; align-items: end; }
+.enrollment-member-fields { grid-template-columns: minmax(0, 1fr); }
+.enrollment-member-fields > .enrollment-two-column { min-width: 0; }
+.dialog-heading { position: sticky; z-index: 8; top: calc(-1 * clamp(.8rem, 2.4vw, 2rem)); display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: .45rem .8rem; margin: -.75rem calc(-1 * clamp(.4rem, 1vw, 1rem)) .9rem; padding: .75rem clamp(.4rem, 1vw, 1rem); border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--bg) 92%, transparent); backdrop-filter: blur(14px); }
+.dialog-title { display: flex; min-width: 0; align-items: center; gap: .65rem; }
+.dialog-title > svg, .dialog-title > [data-routine-icon] { flex: 0 0 auto; }
+.dialog-title h2 { margin: 0; font-size: clamp(1.05rem, 3vw, 1.4rem); }
+.dialog-heading-actions { display: contents; }
+.dialog-heading-actions .staff-key-actions { grid-column: 2; grid-row: 1; justify-self: end; flex-wrap: nowrap; }
+.dialog-heading-actions > :not(.staff-key-actions) { grid-column: 1; grid-row: 2; justify-self: start; }
+.dialog-close { min-width: 2.5rem; min-height: 2.5rem; padding: .45rem !important; }
+.perspective-trigger { width: 2.55rem; height: 2.55rem; min-width: 2.55rem; padding: 0 !important; border: 1px solid var(--line) !important; border-radius: 50% !important; }
+.exercise-detail-summary { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; padding: .8rem; border: 1px solid var(--line); border-radius: .6rem; background: var(--surface); }
+.exercise-detail-text-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: center; gap: .5rem 1rem; }
+.exercise-detail-text-columns p { margin: 0; }
+.exercise-detail-actions { flex: 0 0 auto; margin: 0; }
+.exercise-preview-icon { width: 2.6rem; min-width: 2.6rem; padding: .5rem !important; }
+.workout-item-heading.editor { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; text-align: center; }
+.workout-exercise-open { display: grid; justify-items: center; width: min(100%, 14rem); padding: 0; border: 0; background: transparent; cursor: pointer; }
+.workout-exercise-thumb { width: min(100%, 13rem); height: 9rem; object-fit: contain; border-radius: .55rem; background: var(--surface); }
+.workout-item-summary { display: grid; gap: .25rem; justify-items: center; }
+.workout-item-summary p { margin: 0; }
+.workout-series-row { grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: center; }
+.workout-series-row.without-weight { grid-template-columns: minmax(4.5rem, auto) minmax(0, 1fr); }
+.workout-series-row > strong, .workout-series-row > .button, .workout-series-row > strong + .editor { grid-column: auto; width: auto; }
+.workout-series-row > .editor { min-width: 0; }
+.workout-series-row input { min-width: 0; width: 100%; }
+.workout-series-number { color: #c9ee48 !important; font-weight: 750; }
+.workout-item > .series-list li { display: grid; grid-template-columns: minmax(4.5rem, auto) minmax(0, 1fr); align-items: center; }
+.workout-item > .series-list li > span { color: var(--muted); }
+.workout-series-readonly { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: center; }
+.member-cosmic-cta:hover > span, .member-cosmic-cta:focus-visible > span { color: #fff; }
+.exercise-facets { grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); }
+.gym-halo-select-content { z-index: 1100 !important; max-width: calc(100vw - 1.5rem); max-height: min(19rem, 55dvh) !important; overflow-y: auto !important; }
+.exercise-catalog-row + .gym-halo-select-content { z-index: 1100 !important; }
+@media (min-width: 760px) {
+  .workout-item-heading.editor { grid-template-columns: minmax(8rem, 12rem) minmax(0, 1fr); justify-items: stretch; text-align: left; }
+  .workout-exercise-open { width: 100%; }
+  .workout-exercise-thumb { width: 100%; }
+  .workout-item-summary { justify-items: start; align-content: center; }
+  .enrollment-member-fields { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 420px) {
+  .dialog-heading { align-items: flex-start; }
+  .dialog-heading-actions { gap: .25rem; }
+  .dialog-heading-actions .button-primary { min-height: 2.3rem; padding: .4rem .55rem; font-size: .84rem; }
+  .enrollment-two-column { gap: .45rem; }
+}
 @keyframes cosmic-spin { to { transform: rotate(360deg); } }
 @keyframes cosmic-spin-slow { to { transform: rotate(-360deg); } }
 .animate-cosmic-spin { animation: cosmic-spin 3s linear infinite; }

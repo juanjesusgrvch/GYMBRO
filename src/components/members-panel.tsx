@@ -94,10 +94,10 @@ export function MembersPanel({ role, data, refresh, onEnrollmentChanged, onAssig
       }}>Agregar inscripción</button>
     </div>
     <div className="member-directory-search" role="search">
-      <label>Buscar socio por nombre o PIN
+      <label><span className="sr-only">Buscar socio por nombre o PIN</span>
         <input type="search" autoComplete="off" maxLength={100}
           inputMode={/^\d+$/.test(term) && term ? "numeric" : "search"} value={term}
-          placeholder="Escribí un nombre o PIN" onChange={(event) => { setTerm(event.target.value); setPage(1); }} />
+          placeholder="Buscar socio por nombre o PIN" onChange={(event) => { setTerm(event.target.value); setPage(1); }} />
       </label>
       <div className="staff-key-actions">
         <button className="button button-secondary" type="button" onClick={() => setShowFilters(true)}>

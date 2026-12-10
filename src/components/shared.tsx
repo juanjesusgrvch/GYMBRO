@@ -8,10 +8,10 @@ import { clientAuth } from "@/lib/firebase-client";
 import { defaultGymId, gymIdPattern, staffRole, type StaffRole } from "@/lib/access";
 import type { DateOnly } from "@/lib/models";
 
-export function Brand({ href = "/" }: { href?: string }) {
-  return <Link href={href} className="brand" aria-label="GYMPRO, inicio">
+export function Brand({ href = "/", title = "GYMPRO" }: { href?: string; title?: string }) {
+  return <Link href={href} className="brand" aria-label={`${title}, inicio`}>
     <span className="brand-icon"><Dumbbell size={23} aria-hidden /></span>
-    <span>GYM<span className="brand-accent">PRO</span></span>
+    <span>{title === "GYMPRO" ? <>GYM<span className="brand-accent">PRO</span></> : title}</span>
   </Link>;
 }
 
@@ -58,15 +58,16 @@ export function useSession(mode: "default" | "gym" = "default") {
   return { session, configurationError };
 }
 
-export function Shell({ children, area, mode = "default", showArea = false, footer }: {
-  children: ReactNode; area: string; mode?: "default" | "gym"; showArea?: boolean; footer?: ReactNode;
+export function Shell({ children, area, mode = "default", showArea = false, footer, title, actions }: {
+  children: ReactNode; area: string; mode?: "default" | "gym"; showArea?: boolean; footer?: ReactNode; title?: string; actions?: ReactNode;
 }) {
   const [error, setError] = useState("");
   return <>
     <header className="topbar">
       <div className="topbar-inner">
-        <Brand href={mode === "gym" ? "/?acceso=gimnasio" : "/"} />
+        <Brand href={mode === "gym" ? "/?acceso=gimnasio" : "/"} title={title || "GYMPRO"} />
         <span className={showArea ? "area-label area-label-mobile" : "area-label"}>{area}</span>
+        {actions}
         <button className="button button-quiet logout" type="button" onClick={() => {
           void signOut(clientAuth(mode)).catch(() => setError("No se pudo cerrar la sesión. Volvé a intentar."));
         }}><LogOut size={17} aria-hidden /> <span>Salir</span></button>

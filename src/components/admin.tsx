@@ -1,6 +1,6 @@
 "use client";
 
-import { Bell, ChartNoAxesColumnIncreasing, ClipboardList, Dumbbell, Plus, Printer, QrCode, UsersRound } from "lucide-react";
+import { Bell, ChartNoAxesColumnIncreasing, ClipboardList, Dumbbell, Eye, Plus, Printer, QrCode, UsersRound } from "lucide-react";
 import QRCode from "qrcode";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { type StaffRole } from "@/lib/access";
@@ -35,25 +35,28 @@ export function AdminScreen() {
 function StaffPanel({ role, initialGym }: { role: StaffRole; initialGym: string }) {
   const [selectedGym, setSelectedGym] = useState<string>();
   const [perspective, setPerspective] = useState<StaffRole | "member" | "gif">("dev");
+  const [gymName, setGymName] = useState("");
+  const [perspectiveOpen, setPerspectiveOpen] = useState(false);
   const gymId = role === "dev" ? selectedGym : initialGym;
   const area = role === "dev" ? "Desarrollo" : role === "admin" ? "Administración" : "Moderación";
   const developerTools = role === "dev" && Boolean(gymId);
   const panelRole: StaffRole = role === "dev" && perspective !== "member" && perspective !== "gif" ? perspective : role;
-  return <Shell area={area}>
+  return <Shell area={area} title={gymName || undefined} actions={developerTools ? <button className="button button-quiet perspective-trigger" type="button"
+    title="Cambiar perspectiva" aria-label="Cambiar perspectiva" onClick={() => setPerspectiveOpen(true)}><Eye size={18} aria-hidden /></button> : undefined}>
     {role === "dev" && (gymId
       ? <button className="button button-secondary dev-back" type="button" onClick={() => setSelectedGym(undefined)}>Volver a gimnasios</button>
       : <DevConsole openGym={(id, view = "dev") => { setSelectedGym(id); setPerspective(view); }} />)}
     {gymId && <StaffGym.Provider key={gymId} value={gymId}>
-      {developerTools && <div className="developer-preview-bar">
-        <div><strong>Control de perspectiva</strong><small>Podés ver el panel del socio sin cambiar los permisos de Desarrollo.</small></div>
-        <HaloSelectField label="Ver como" value={perspective} onChange={(value) => setPerspective(value as StaffRole | "member" | "gif")}
+      {developerTools && perspectiveOpen && <DashboardDialog title="Cambiar perspectiva" close={() => setPerspectiveOpen(false)} leading={<Eye size={20} aria-hidden />}>
+        <p className="muted">La sesión y los permisos de desarrollo se mantienen activos.</p>
+        <HaloSelectField label="Ver como" value={perspective} onChange={(value) => { setPerspective(value as StaffRole | "member" | "gif"); setPerspectiveOpen(false); }}
           options={[{ value: "dev", label: "Desarrollo" }, { value: "admin", label: "Administrador" },
-            { value: "instructor", label: "Instructor" }, { value: "member", label: "Socio" },
+            { value: "instructor", label: "Moderador" }, { value: "member", label: "Socio" },
             { value: "gif", label: "Catálogo GIF" }]} />
-      </div>}
+      </DashboardDialog>}
       {developerTools && perspective === "member"
         ? <DeveloperMemberPreview key={gymId} />
-        : <AdminPanel key={panelRole + ":" + perspective} role={panelRole} initialTab={perspective === "gif" ? "exercises" : undefined} />}
+        : <AdminPanel key={panelRole + ":" + perspective} role={panelRole} initialTab={perspective === "gif" ? "exercises" : undefined} onGymName={setGymName} />}
     </StaffGym.Provider>}
   </Shell>;
 }
@@ -69,7 +72,7 @@ const tabs = [
 
 type Tab = typeof tabs[number]["id"];
 
-function AdminPanel({ role, initialTab }: { role: StaffRole; initialTab?: Tab }) {
+function AdminPanel({ role, initialTab, onGymName }: { role: StaffRole; initialTab?: Tab; onGymName: (name: string) => void }) {
   const [tab, setTab] = useState<Tab>(initialTab ?? (role === "instructor" ? "desk" : "metrics"));
   const [routineTarget, setRoutineTarget] = useState<string>();
   const api = useStaffApi();
@@ -92,15 +95,12 @@ function AdminPanel({ role, initialTab }: { role: StaffRole; initialTab?: Tab })
 
   useEffect(() => {
     let current = true;
-    api<AdminData>("admin").then((result) => { if (current) setData(result); })
+    api<AdminData>("admin").then((result) => { if (current) { setData(result); onGymName(result.gym.name); } })
       .catch((reason) => { if (current) setError(errorMessage(reason)); });
     return () => { current = false; };
   }, [api, attempt]);
 
   return <>
-    <section className="hero compact"><div><h1>{data?.gym.name ?? "Gestión del gimnasio"}</h1></div>
-      <div className="hero-icon"><UsersRound size={52} strokeWidth={1.25} aria-hidden /></div>
-    </section>
     <GradientButtonGroup activeId={tab} onChange={(id) => setTab(id as Tab)}
       items={tabs.filter(({ id }) => (id !== "entry" || role === "dev") && (id !== "metrics" || role !== "instructor"))
         .map(({ id, label, icon: Icon, accent }) => ({ id, label: id === "desk" && feed.overflow > 0 ? `${label} +${feed.overflow}` : label,

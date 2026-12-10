@@ -42,6 +42,15 @@ type RoutineInput = Pick<Routine, "userId" | "routineName" | "icon"> & {
   exercises: RoutineExerciseInput[];
 };
 
+function firestoreSafe<T>(value: T): T {
+  if (Array.isArray(value)) return value.map((entry) => firestoreSafe(entry)) as T;
+  if (value && typeof value === "object" && (Object.getPrototypeOf(value) === Object.prototype || Object.getPrototypeOf(value) === null)) {
+    return Object.fromEntries(Object.entries(value).filter(([, entry]) => entry !== undefined)
+      .map(([key, entry]) => [key, firestoreSafe(entry)])) as T;
+  }
+  return value;
+}
+
 export async function routinePreferences(gymId: string, uid: string): Promise<RoutinePreference[]> {
   const user = gymCollection(gymId, "users").doc(uid);
   const profile = await user.get();
@@ -136,7 +145,7 @@ export async function saveRoutine({ id, userId, routineName, icon, exercises }: 
       }
     }
     const savedIcon = icon ?? current.get("icon");
-    tx.set(ref, {
+    tx.set(ref, firestoreSafe({
       id: ref.id, userId, routineName,
       ...(savedIcon ? { icon: savedIcon } : {}),
       ...(current.exists ? (current.get("createdBy") ? { createdBy: current.get("createdBy") } : {}) : { createdBy: actor.uid }),
@@ -144,7 +153,7 @@ export async function saveRoutine({ id, userId, routineName, icon, exercises }: 
         const { createdBy: _, ...exerciseSnapshot } = resolved.get(row.baseExerciseId)!;
         return { ...row, nameSnapshot: exerciseSnapshot.name, exerciseSnapshot };
       }),
-    } satisfies Routine);
+    } satisfies Routine));
   });
   return { id: ref.id };
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { Minus, Plus } from "lucide-react";
+import { Dumbbell, Minus, Plus } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { errorMessage, type api as request } from "@/lib/api";
 import { variantLabel } from "@/lib/exercise-search";
@@ -11,6 +11,7 @@ import { DashboardDialog, localDate } from "./dashboard-fields";
 import { ExerciseOptions } from "./exercise-options";
 import { ExerciseMediaImage } from "./exercise-media-image";
 import { formatWeight, Loading, Notice } from "./shared";
+import { RoutineIconDisplay } from "./routine-icons";
 
 type DraftSet = { weight: string; reps: string; variantId: string };
 type Draft = Record<string, DraftSet[]>;
@@ -79,7 +80,14 @@ export function WorkoutRecordDialog({ api, routine, catalog, record, staffUid, c
   const plan = data?.routine ?? routine;
   const exercises = data?.exercises ?? catalog ?? [];
   return <>
-  <DashboardDialog title={plan?.routineName ?? "Registro de entrenamiento"} close={() => { if (!busy) close(); }}>
+  <DashboardDialog title={plan?.routineName ?? "Registro de entrenamiento"}
+    leading={plan?.icon ? <RoutineIconDisplay icon={plan.icon} /> : <Dumbbell size={20} aria-hidden />}
+    headerAction={plan && !loading && !error && !editing && !(staffUid && !record && data && !data.workout.finished)
+      ? <button className="button button-primary" type="button" disabled={busy} onClick={() => record ? setEditing(true) : void start()}>
+        {busy ? "Abriendo…" : record ? "Editar registro" : "Registrar entrenamiento"}
+      </button> : staffUid && !record && data && !data.workout.finished
+        ? <p className="workout-live-status" role="status">Entrenamiento activo · viendo cambios en vivo</p> : undefined}
+    close={() => { if (!busy) close(); }}>
     {loading && <Loading />}
     {error && <Notice>{error}</Notice>}
     {error && !data && <button className="button button-secondary" type="button" onClick={() => {
@@ -87,12 +95,6 @@ export function WorkoutRecordDialog({ api, routine, catalog, record, staffUid, c
     }}>Reintentar</button>}
     {data?.workout.finished && <p className="muted">{localDate.format(new Date(data.workout.date))}</p>}
     {plan && !editing && <>
-      {!loading && !error && (staffUid && !record && data && !data.workout.finished
-        ? <p className="workout-live-status" role="status">Entrenamiento activo · viendo cambios en vivo</p>
-        : <button className="button button-primary" type="button" disabled={busy}
-          onClick={() => record ? setEditing(true) : void start()}>
-          {busy ? "Abriendo…" : record ? "Editar registro" : "Registrar entrenamiento"}
-        </button>)}
       <WorkoutPlan routine={plan} catalog={exercises} sets={data?.workout.series} openExercise={(exercise, variantId) => setExercisePreview({ exercise, variantId })} />
     </>}
     {editing && data && <WorkoutRows data={data} api={api} staffUid={staffUid} onBusy={setBusy}
@@ -116,14 +118,15 @@ function ExerciseHeading({ item, exercise, variantId, openExercise }: {
 }) {
   const variant = exercise?.variants.find((entry) => entry.variantId === (variantId ?? item.defaultVariantId));
   return <header className="editor workout-item-heading">
-    {exercise ? <button className="workout-exercise-open" type="button" onClick={() => openExercise(exercise, variant?.variantId ?? item.defaultVariantId)}>
+    {exercise ? <button className="workout-exercise-open" type="button" aria-label={`Ver ${exercise.name}`} onClick={() => openExercise(exercise, variant?.variantId ?? item.defaultVariantId)}>
       <ExerciseMediaImage referenceId={variant?.mediaReferenceId ?? exercise.mediaReferenceId} src={variant?.iconUrl ?? exercise.iconUrl}
         alt={exercise.name} className="workout-exercise-thumb" />
-      <strong>{exercise.name}</strong>
-    </button> : <h3>{item.nameSnapshot}</h3>}
-    {variant && <p>{variantLabel(variant)}</p>}
-    <p className="muted">{item.targetSets} series{item.setGoal && ` × ${item.setGoal}`}
-      {!!item.restSeconds && ` · Descanso de ${item.restSeconds} s`}</p>
+    </button> : null}
+    <div className="workout-item-summary"><h3>{exercise?.name ?? item.nameSnapshot}</h3>
+      {variant && <p>{variantLabel(variant)}</p>}
+      <p className="muted">{item.targetSets} series{item.setGoal && ` × ${item.setGoal}`}
+        {!!item.restSeconds && ` · Descanso de ${item.restSeconds} s`}</p>
+    </div>
   </header>;
 }
 
@@ -132,10 +135,10 @@ function WorkoutPlan({ routine, catalog, sets, openExercise }: {
 }) {
   return <div className="editor">{routine.exercises.map((item) => {
     const exercise = catalog.find(({ id }) => id === item.baseExerciseId) ?? item.exerciseSnapshot;
-    const rows = sets?.filter((set) => set.exerciseId === item.baseExerciseId && set.slotId === item.slotId);
+    const rows = sets?.filter((set) => set.exerciseId === item.baseExerciseId && set.slotId === item.slotId) ?? [];
     return <section className="workout-item editor" key={slotKey(item)}>
       <ExerciseHeading item={item} exercise={exercise} variantId={item.defaultVariantId} openExercise={openExercise} />
-      {rows && <ol className="series-list">{Array.from({ length: Math.max(item.targetSets, rows.length) }, (_, index) => {
+      {rows?.length > 0 && <ol className="series-list">{Array.from({ length: Math.max(item.targetSets, rows.length) }, (_, index) => {
         const set = rows[index];
         if (!set) return <li className="series-incomplete" key={index}><span>Serie {index + 1}</span><strong>Faltan datos</strong></li>;
         const variant = exercise?.variants.find(({ variantId }) => variantId === set.variantId);
@@ -169,7 +172,7 @@ function WorkoutRows({ data, api, staffUid, onBusy, onSaved, cancel, openExercis
       const rows = workout.series.filter((set) => set.exerciseId === item.baseExerciseId && item.slotId === set.slotId)
         .map((set) => ({ variantId: set.variantId, weight: String(set.weight), reps: String(set.reps) }));
       const empty = { variantId: item.defaultVariantId, weight: "", reps: "" };
-      while (rows.length < item.targetSets) rows.push({ ...empty });
+      if (!rows.length) rows.push({ ...empty });
       return [slotKey(item), rows];
     }));
     try {
@@ -260,12 +263,13 @@ function WorkoutExerciseRows({ exercise, item, rows, change, busy, openExercise 
       change(rows.map((row) => ({ ...row, variantId })))} />}
     {rows.map((row, index) => {
       const variant = exercise.variants.find((entry) => entry.variantId === row.variantId);
-      return <div className="workout-series-row" key={index}>
-        <strong>Serie {index + 1}</strong>
-        {allowsWeight(exercise, variant) && <label>Peso (kg)<input inputMode="decimal" pattern="[0-9]+([.,][0-9]+)?"
+      const weighted = allowsWeight(exercise, variant);
+      return <div className={`workout-series-row ${weighted ? "with-weight" : "without-weight"}`} key={index}>
+        <strong className="workout-series-number">Serie N° {index + 1}</strong>
+        {weighted && <label><span className="sr-only">Peso (kg)</span><input inputMode="decimal" pattern="[0-9]+([.,][0-9]+)?"
           value={row.weight} onChange={(event) => update(index, { weight: event.target.value })} placeholder="0" /></label>}
         <div className="editor">
-          <label htmlFor={`reps-${slotKey(item)}-${index}`}>{unit ? `Cantidad (${unit})` : "Repeticiones"}</label>
+          <label className="sr-only" htmlFor={`reps-${slotKey(item)}-${index}`}>{unit ? `Cantidad (${unit})` : "Repeticiones"}</label>
           <div className="workout-stepper">
             <button className="button button-secondary" type="button" aria-label={`Restar una unidad de la serie ${index + 1}`}
               onClick={() => update(index, { reps: String(Math.max(1, Number(row.reps || 1) - 1)) })}><Minus size={16} /></button>

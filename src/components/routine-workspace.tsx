@@ -145,7 +145,8 @@ export function RoutineWorkspace({ data, api, refresh, memberId, initialTargetId
         <button className="button button-primary" type="button" onClick={() => start({})}><Plus size={18} aria-hidden /> Nueva rutina</button>
       </div>
       {message && <Notice kind="success">{message}</Notice>}
-      {editing && <DashboardDialog title={editing.routine?.routineName ?? editing.suggestion?.title ?? "Nueva rutina"} close={() => setEditing(undefined)}
+      {editing && <DashboardDialog title={editing.routine?.routineName ?? editing.suggestion?.title ?? "Nueva rutina"}
+        leading={<RoutineIconDisplay icon={editing.routine?.icon ?? editing.suggestion?.icon ?? "tabler:barbell"} />} close={() => setEditing(undefined)}
         actions={editing.routine && !memberId ? <button className="button button-quiet" type="button" aria-label="Compartir rutina"
           onClick={() => { setSharingRoutine(editing.routine); setSharePin(""); setShareMessage(""); }}><Share2 size={18} /></button> : undefined}>
         <div className="routine-workspace-editor" ref={editor}>
@@ -154,7 +155,7 @@ export function RoutineWorkspace({ data, api, refresh, memberId, initialTargetId
           onSaved={() => {}} onCancel={() => setEditing(undefined)} refresh={saved} />
         </div>
       </DashboardDialog>}
-      {sharingRoutine && <DashboardDialog title="Compartir rutina" close={() => setSharingRoutine(undefined)}>
+      {sharingRoutine && <DashboardDialog title="Compartir rutina" leading={<Share2 size={20} aria-hidden />} close={() => setSharingRoutine(undefined)}>
         <form className="editor" onSubmit={async (event) => {
           event.preventDefault(); setShareBusy(true); setShareMessage("");
           try {
@@ -302,7 +303,7 @@ function RoutinePreview({ data, api, suggestion, options, memberId, close, refre
   const [exerciseDetail, setExerciseDetail] = useState<{ exercise: CatalogExercise; variantId: string }>();
   const { save, busy, message } = useEditor(api, memberId ? "member-routine" : "routine", refresh, () => {});
   return <>
-    <DashboardDialog title={suggestion.title} close={close}
+    <DashboardDialog title={suggestion.title} leading={<RoutineIconDisplay icon={selectedSuggestion.icon} />} close={close}
       actions={<button className="button button-secondary" type="button" disabled={busy} onClick={() => edit(target, selectedSuggestion)}><Pencil size={16} aria-hidden /> Editar rutina</button>}>
       <div className="routine-preview-title"><RoutineIconDisplay icon={selectedSuggestion.icon} /><strong>{selectedSuggestion.level}</strong></div>
       <HaloTabs value={selectedSuggestion.level} onValueChange={(value) => {

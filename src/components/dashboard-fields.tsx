@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { X } from "lucide-react";
 import type { TrainingPlan } from "@/lib/models";
 import { gymDate } from "@/lib/rules";
 import { ExpandableScreen, ExpandableScreenContent, useExpandableScreen } from "./ui/expandable-screen";
@@ -18,8 +19,8 @@ export function cents(value: FormDataEntryValue | null) {
   return Math.round(Number(amount.replace(",", ".")) * 100);
 }
 
-export function DashboardDialog({ title, close, children, actions, contentClassName = "", leading }: {
-  title: string; close: () => void; children: ReactNode; actions?: ReactNode; contentClassName?: string; leading?: ReactNode;
+export function DashboardDialog({ title, close, children, actions, headerAction, contentClassName = "", leading }: {
+  title: string; close: () => void; children: ReactNode; actions?: ReactNode; headerAction?: ReactNode; contentClassName?: string; leading?: ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const heading = useId();
@@ -33,38 +34,40 @@ export function DashboardDialog({ title, close, children, actions, contentClassN
     onClick={(event) => { if (event.target === ref.current) ref.current?.querySelector<HTMLButtonElement>("[data-dialog-close]")?.click(); }}>
     <ExpandableScreen defaultExpanded lockScroll={false} layoutId={`dialog-${heading}`} animationDuration={0.32}
       onExpandChange={(expanded) => { if (!expanded) closeTimer.current = setTimeout(close, 320); }}>
-      <DialogExpandedContent title={title} heading={heading} actions={actions} contentClassName={contentClassName} leading={leading}>{children}</DialogExpandedContent>
+      <DialogExpandedContent title={title} heading={heading} actions={actions} headerAction={headerAction} contentClassName={contentClassName} leading={leading}>{children}</DialogExpandedContent>
     </ExpandableScreen>
   </dialog>;
 }
 
-function DialogExpandedContent({ title, heading, actions, contentClassName, children, leading }: {
-  title: string; heading: string; actions?: ReactNode; contentClassName: string; children: ReactNode; leading?: ReactNode;
+function DialogExpandedContent({ title, heading, actions, headerAction, contentClassName, children, leading }: {
+  title: string; heading: string; actions?: ReactNode; headerAction?: ReactNode; contentClassName: string; children: ReactNode; leading?: ReactNode;
 }) {
   const { collapse } = useExpandableScreen();
   return <ExpandableScreenContent showCloseButton={false} className="dashboard-expanded-screen">
     <div className={"dashboard-expanded-content editor admin-panel " + contentClassName} role="document">
-      <div className="desk-heading">{leading}<h2 id={heading}>{title}</h2>
-        <div className="staff-key-actions"><button data-dialog-close className="button button-quiet" type="button" onClick={collapse}>Cerrar</button>{actions}</div>
+      <div className="dialog-heading"><div className="dialog-title">{leading}<h2 id={heading}>{title}</h2></div>
+        <div className="dialog-heading-actions"><div className="staff-key-actions"><button data-dialog-close className="button button-quiet dialog-close" aria-label="Cerrar" type="button" onClick={collapse}><X size={19} aria-hidden /></button>{actions}</div>{headerAction}</div>
       </div>
       {children}
     </div>
   </ExpandableScreenContent>;
 }
 
-export function MemberFields({ name, dateOfBirth, gender }: { name?: string; dateOfBirth?: string | null; gender?: string | null }) {
-  return <div className="editor-grid">
+export function MemberFields({ name, dateOfBirth, gender, enrollment = false }: { name?: string; dateOfBirth?: string | null; gender?: string | null; enrollment?: boolean }) {
+  return <div className={enrollment ? "editor-grid enrollment-member-fields" : "editor-grid"}>
     <label>Nombre y apellido<input name="name" required maxLength={100} defaultValue={name} /></label>
-    <label>Fecha de nacimiento (opcional)<input name="dateOfBirth" type="date" max={gymDate()} defaultValue={dateOfBirth ?? ""} /></label>
-    <HaloSelectField label="Género" name="gender" required defaultValue={gender ?? ""} placeholder="Seleccioná"
-      options={[{ value: "M", label: "Masculino" }, { value: "F", label: "Femenino" }, { value: "X", label: "X" }]} />
+    <div className={enrollment ? "enrollment-two-column" : "editor-grid enrollment-profile-fields"}>
+      <label>Fecha de nacimiento<input name="dateOfBirth" type="date" max={gymDate()} required={enrollment} defaultValue={dateOfBirth ?? ""} /></label>
+      <HaloSelectField label="Género" name="gender" required defaultValue={gender ?? ""} placeholder="Seleccioná"
+        options={[{ value: "M", label: "Masculino" }, { value: "F", label: "Femenino" }, { value: "X", label: "X" }]} />
+    </div>
   </div>;
 }
-export function PlanFields({ plans, initialPlanId, initialAmount }: { plans: TrainingPlan[]; initialPlanId?: string; initialAmount?: string }) {
+export function PlanFields({ plans, initialPlanId, initialAmount, enrollment = false }: { plans: TrainingPlan[]; initialPlanId?: string; initialAmount?: string; enrollment?: boolean }) {
   const first = plans.find(({ id }) => id === initialPlanId)?.id ?? plans.find(({ id }) => id === "month")?.id ?? plans[0]?.id ?? "";
   const [selected, setSelected] = useState(first);
   const chosen = plans.find(({ id }) => id === selected);
-  return <div className="editor-grid">
+  return <div className={enrollment ? "enrollment-two-column" : "editor-grid"}>
     <HaloSelectField label="Plan" name="planId" value={selected} required onChange={setSelected}
       options={plans.map(({ id, name, days }) => ({ value: id, label: `${name} · ${days} días` }))} />
     <label>Importe cobrado ($)<input key={selected} name="amount" inputMode="decimal" required maxLength={12}

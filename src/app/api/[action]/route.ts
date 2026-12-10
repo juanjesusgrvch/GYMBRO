@@ -54,7 +54,7 @@ const enrollmentFields = z.object({
   source: z.enum(["new", "prepaid"]), planId: z.string().max(80), amount: z.string().max(12), paidOn: z.string().max(10),
 });
 const enrollmentClose = enrollmentFields.extend({
-  name: shortText, dateOfBirth: z.union([z.literal(""), dateInput]).transform((value) => value || null),
+  name: shortText, dateOfBirth: dateInput,
   gender: z.enum(["M", "F", "X"]), pin: qrPin, planId: id,
   amount: z.string().trim().regex(/^\d{1,9}([.,]\d{1,2})?$/).transform((value) => Math.round(Number(value.replace(",", ".")) * 100)).pipe(amount),
   paidOn: z.union([z.literal(""), dateInput]),
@@ -424,7 +424,14 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     if (error instanceof RequestError) return NextResponse.json({ message: error.message }, { status: error.status });
     if (error instanceof ZodError) {
       const issue = error.issues.find((item) => ["mapsUrl", "customUrl", "paidOn"].includes(String(item.path[0])) && item.code === "custom");
-      return NextResponse.json({ message: issue?.message ?? "Revisá los campos del formulario e intentá de nuevo." }, { status: 400 });
+      const field = action === "enroll-close" ? error.issues[0]?.path.at(-1) : undefined;
+      const enrollmentMessages: Record<string, string> = {
+        name: "Ingresá el nombre y apellido del socio.", dateOfBirth: "Ingresá una fecha de nacimiento válida.",
+        gender: "Seleccioná el género del socio.", pin: "Generá un PIN válido de 4 dígitos.",
+        planId: "Seleccioná un plan válido.", amount: "Ingresá un importe mayor a cero.", paidOn: "Ingresá la fecha del primer pago.",
+      };
+      return NextResponse.json({ message: issue?.message ?? (typeof field === "string" ? enrollmentMessages[field] : undefined)
+        ?? "Revisá los campos del formulario e intentá de nuevo." }, { status: 400 });
     }
     if (action === "staff-save" || action === "staff-key") {
       const code = typeof error === "object" && error && "code" in error ? error.code : undefined;

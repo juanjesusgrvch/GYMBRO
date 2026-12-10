@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState, type FormEvent } from "react";
+import { HaloTabs, HaloTabsIndicator, HaloTabsList, HaloTabsTrigger } from "./ui/halo-tabs";
 import { newTicketId } from "@/lib/access";
 import { errorMessage } from "@/lib/api";
 import type { EnrollmentDraft, TrainingPlan } from "@/lib/models";
@@ -76,6 +77,7 @@ function TicketForm({ id, draft, plans, onClosed, onFailed }: {
 
   async function close(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!event.currentTarget.reportValidity()) return;
     if (lock.current) return;
     const values = new FormData(event.currentTarget);
     const text = (field: string) => String(values.get(field) ?? "");
@@ -96,13 +98,14 @@ function TicketForm({ id, draft, plans, onClosed, onFailed }: {
   }
 
   return <form className="editor" noValidate onSubmit={(event) => void close(event)}>
-    <div className="enrollment-mode" role="group" aria-label="Tipo de pago">
-      <button className="button button-secondary" type="button" disabled={!!busy}
-        aria-pressed={source === "new"} onClick={() => setSource("new")}>Registrar primer pago</button>
-      <button className="button button-secondary" type="button" disabled={!!busy}
-        aria-pressed={source === "prepaid"} onClick={() => setSource("prepaid")}>El socio ya pagó</button>
-    </div>
-    <MemberFields name={draft?.name} dateOfBirth={draft?.dateOfBirth} gender={draft?.gender} />
+    <HaloTabs value={source} onValueChange={(value) => setSource(value as EnrollmentDraft["source"])}>
+      <HaloTabsList variant="pill" className="enrollment-tabs" aria-label="Tipo de pago">
+        <HaloTabsTrigger value="new" disabled={!!busy}>Registrar primer pago</HaloTabsTrigger>
+        <HaloTabsTrigger value="prepaid" disabled={!!busy}>El socio ya pertenece</HaloTabsTrigger>
+        <HaloTabsIndicator variant="pill" />
+      </HaloTabsList>
+    </HaloTabs>
+    <MemberFields enrollment name={draft?.name} dateOfBirth={draft?.dateOfBirth} gender={draft?.gender} />
     <div className="editor-grid">
       <div className="ticket-pin">
         <label>PIN de 4 dígitos<input value={pin} onChange={(event) => setPin(event.target.value.replace(/\D/g, "").slice(0, 4))}
@@ -113,7 +116,7 @@ function TicketForm({ id, draft, plans, onClosed, onFailed }: {
       {source === "prepaid" && <label>Fecha que abonó<input type="date" max={gymDate()} value={paidOn} required
         onChange={(event) => setPaidOn(event.target.value)} /></label>}
     </div>
-    {plans.length ? <PlanFields plans={plans} initialPlanId={draft?.planId} initialAmount={draft?.amount} />
+    {plans.length ? <PlanFields enrollment plans={plans} initialPlanId={draft?.planId} initialAmount={draft?.amount} />
       : <p className="muted">Planes del gimnasio pendientes de carga.</p>}
     {error && <Notice>{error}</Notice>}
     <button className="button button-primary" disabled={!!busy || !plans.length} type="submit">
