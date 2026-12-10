@@ -5,7 +5,7 @@ import type { StaffRole } from "@/lib/access";
 import type { AdminData, MemberDetail, MemberFilters, MemberRosterPage, MemberRosterRow, Routine, TrainingPlan } from "@/lib/models";
 import { addCalendarDays } from "@/lib/rules";
 import { errorMessage } from "@/lib/api";
-import { DashboardDialog, MemberFields, localDate, money } from "./dashboard-fields";
+import { CompactDialog, DashboardDialog, MemberFields, localDate, money } from "./dashboard-fields";
 import { HaloSelectField } from "./ui/halo-select-field";
 import { EnrollmentConfirmation, EnrollmentDialog, useEnrollmentDialog } from "./enrollment-dialog";
 import { RoutineEditor } from "./routine-editor";
@@ -169,7 +169,7 @@ function MemberFiltersDialog({ filters, plans, close, apply }: {
     const planId = planRaw === "__all__" ? "" : planRaw;
     apply({ status: status || undefined, gender: gender || undefined, planId: planId || undefined });
   }
-  return <DashboardDialog title="Filtrar socios" close={close} contentClassName="compact-filter-dialog">
+  return <CompactDialog title="Filtrar socios" close={close}>
     <form className="editor compact-filter-form" onSubmit={submit}>
       <div className="compact-filter-grid">
         <HaloSelectField label="Estado de la cuota" name="status" defaultValue={filters.status ?? "__all__"} options={[
@@ -188,7 +188,7 @@ function MemberFiltersDialog({ filters, plans, close, apply }: {
         <button className="button button-quiet" type="button" onClick={() => apply({})}>Quitar filtros</button>
       </div>
     </form>
-  </DashboardDialog>;
+  </CompactDialog>;
 }
 
 function MemberDialog({ row, role, data, refresh, close, onDeleted, onAssignRoutine }: {

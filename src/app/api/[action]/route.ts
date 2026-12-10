@@ -22,7 +22,7 @@ import { homeToken } from "@/server/home-access";
 import type { DateOnly } from "@/lib/models";
 import { isGoogleMapsUrl, maxReviewBackgroundBase64, prototypeRedirect } from "@/lib/reviews";
 import { reviewSettings, saveReview, saveReviewMaps } from "@/server/reviews";
-import { finishWorkout, getProgress, resumeWorkout, saveSeries, saveWorkoutRecord, startWorkout, workoutExerciseIds, workoutHistory, workoutRecord } from "@/server/training";
+import { cancelWorkout, finishWorkout, getProgress, resumeWorkout, saveSeries, saveWorkoutRecord, startWorkout, workoutExerciseIds, workoutHistory, workoutRecord } from "@/server/training";
 import { saveMemberPhoto, MAX_MEMBER_PHOTO_BYTES } from "@/server/member-photo";
 
 export const runtime = "nodejs";
@@ -70,9 +70,10 @@ const exerciseInput = z.object({
   id: id.optional(), name: shortText, muscleGroup: shortText,
   scope: z.enum(["gym", "global"]).optional(),
   techniqueRecommendation: z.string().trim().max(2000).default(""),
+  videoUrl: z.string().max(2048).url().refine((value) => value.startsWith("https://")).nullable().optional(),
   iconUrl: z.string().max(2048).url().refine((value) => value.startsWith("https://")).nullable().optional(),
   variants: z.array(z.union([shortText.transform((variantName) => ({ variantName })),
-    z.object({ variantId: id.optional(), variantName: shortText })])).min(1).max(20),
+    z.object({ variantId: id.optional(), variantName: shortText, implement: z.string().trim().max(100).optional() })])).min(1).max(20),
 });
 const routineInput = z.object({
   id: id.optional(), userId: id, routineName: shortText, icon: z.enum(routineIcons).optional(),
@@ -399,6 +400,7 @@ async function handle(request: NextRequest, action: string, input: unknown) {
     }
     case "start": return startWorkout(user.uid, z.object({ routineId: id }).parse(input).routineId, gymId);
     case "workout-active": return resumeWorkout(user.uid, z.object({ routineId: id }).parse(input).routineId, gymId);
+    case "workout-cancel": return cancelWorkout(user.uid, z.object({ routineId: id }).parse(input).routineId, gymId);
     case "workout-history": {
       const body = workoutHistoryInput.parse(input);
       return workoutHistory(user.uid, gymId, body.page, body.exerciseId, body.variantId);

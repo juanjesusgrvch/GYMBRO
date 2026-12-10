@@ -84,6 +84,18 @@ export async function resumeWorkout(uid: string, routineId: string, gymId: strin
   return data.workout.finished ? null : data;
 }
 
+export async function cancelWorkout(uid: string, routineId: string, gymId: string) {
+  const active = activeWorkout(uid, routineId, gymId);
+  await db().runTransaction(async (tx) => {
+    const activeDoc = await tx.get(active);
+    if (!activeDoc.exists) return;
+    const workoutId = activeDoc.get("workoutId") as string | undefined;
+    if (workoutId) tx.delete(gymCollection(gymId, "workoutLogs").doc(workoutId));
+    tx.delete(active);
+  });
+  return { cancelled: true };
+}
+
 export async function completedWorkouts(uid: string, gymId: string) {
   const docs = await gymCollection(gymId, "workoutLogs").where("userId", "==", uid).where("finished", "==", true).get();
   return docs.docs.map((doc) => doc.data() as StoredWorkout)

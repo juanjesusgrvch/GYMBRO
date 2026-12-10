@@ -16,15 +16,20 @@ import { RoutineIconDisplay } from "./routine-icons";
 type DraftSet = { weight: string; reps: string; variantId: string };
 type Draft = Record<string, DraftSet[]>;
 const slotKey = (item: RoutineExercise) => item.slotId ?? item.baseExerciseId;
+function repsTone(reps: number, goal?: string) {
+  const target = Number(String(goal ?? "").match(/\d+(?:[.,]\d+)?/)?.[0]?.replace(",", "."));
+  if (!Number.isFinite(target)) return "";
+  return reps < target ? " reps-under" : reps === target ? " reps-match" : " reps-over";
+}
 
 export function setLabel(set: WorkoutSet) {
   const quantity = `${set.reps} ${set.unit ?? "rep."}`;
   return set.weight ? `${formatWeight(set.weight)} kg × ${quantity}` : quantity;
 }
 
-export function WorkoutRecordDialog({ api, routine, catalog, record, staffUid, close, saved }: {
+export function WorkoutRecordDialog({ api, routine, catalog, record, staffUid, close, saved, cancelled }: {
   api: typeof request; routine?: Routine; catalog?: CatalogExercise[]; record?: string; staffUid?: string;
-  close: () => void; saved: () => void;
+  close: () => void; saved: () => void; cancelled?: () => void;
 }) {
   const [data, setData] = useState<TrainingData>();
   const [loading, setLoading] = useState(true);
@@ -77,6 +82,16 @@ export function WorkoutRecordDialog({ api, routine, catalog, record, staffUid, c
     finally { pending.current = false; setBusy(false); }
   }
 
+  async function cancelActive() {
+    if (!data || !window.confirm("Se eliminarán los datos y repeticiones cargados en esta instancia. ¿Querés cerrar el entrenamiento sin guardar?")) return;
+    setBusy(true); setError("");
+    try {
+      await api("workout-cancel", { routineId: data.workout.routineId });
+      setData(undefined); setEditing(false); cancelled?.(); close();
+    } catch (reason) { setError(errorMessage(reason)); }
+    finally { setBusy(false); }
+  }
+
   const plan = data?.routine ?? routine;
   const exercises = data?.exercises ?? catalog ?? [];
   return <>
@@ -99,7 +114,7 @@ export function WorkoutRecordDialog({ api, routine, catalog, record, staffUid, c
     </>}
     {editing && data && <WorkoutRows data={data} api={api} staffUid={staffUid} onBusy={setBusy}
       openExercise={(exercise, variantId) => setExercisePreview({ exercise, variantId })}
-      cancel={data.workout.finished ? () => setEditing(false) : undefined}
+      cancel={data.workout.finished ? () => setEditing(false) : cancelActive}
       onSaved={(workout) => {
         setData({ ...data, workout });
         setEditing(false);
@@ -142,7 +157,7 @@ function WorkoutPlan({ routine, catalog, sets, openExercise }: {
         const set = rows[index];
         if (!set) return <li className="series-incomplete" key={index}><span>Serie {index + 1}</span><strong>Faltan datos</strong></li>;
         const variant = exercise?.variants.find(({ variantId }) => variantId === set.variantId);
-        return <li key={index}><span>Serie N° {index + 1}{variant && <small className="series-variant">{variantLabel(variant)}</small>}</span><strong>{setLabel(set)}</strong></li>;
+        return <li key={index}><span>Serie N° {index + 1}{variant && <small className="series-variant">{variantLabel(variant)}</small>}</span><strong>{set.weight ? `${formatWeight(set.weight)} kg · ` : ""}<span className={repsTone(set.reps, item.setGoal)}>{set.reps} {set.unit ?? "rep."}</span></strong></li>;
       })}</ol>}
     </section>;
   })}</div>;
@@ -273,7 +288,7 @@ function WorkoutExerciseRows({ exercise, item, rows, change, busy, openExercise 
           <div className="workout-stepper">
             <button className="button button-secondary" type="button" aria-label={`Restar una unidad de la serie ${index + 1}`}
               onClick={() => update(index, { reps: String(Math.max(1, Number(row.reps || 1) - 1)) })}><Minus size={16} /></button>
-            <input id={`reps-${slotKey(item)}-${index}`} inputMode="numeric" type="number" min="1" max="1000" step="1"
+            <input className={repsTone(Number(row.reps), item.setGoal)} id={`reps-${slotKey(item)}-${index}`} inputMode="numeric" type="number" min="1" max="1000" step="1"
               value={row.reps} onChange={(event) => update(index, { reps: event.target.value })} />
             <button className="button button-secondary" type="button" aria-label={`Sumar una unidad de la serie ${index + 1}`}
               onClick={() => update(index, { reps: String(Math.min(1000, Number(row.reps || 0) + 1)) })}><Plus size={16} /></button>

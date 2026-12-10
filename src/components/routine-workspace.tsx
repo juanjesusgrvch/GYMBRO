@@ -55,6 +55,7 @@ export function RoutineWorkspace({ data, api, refresh, memberId, initialTargetId
   const [continueTrainingId, setContinueTrainingId] = useState("");
   const [highlightRoutineId, setHighlightRoutineId] = useState("");
   const savedJustNow = useRef(false);
+  const cancelledJustNow = useRef(false);
   const editor = useRef<HTMLDivElement>(null);
   const activeRoutine = data.routines.find(({ id }) => id === trainingId);
   const membersWithRoutines = data.users.flatMap((user) => {
@@ -239,8 +240,14 @@ export function RoutineWorkspace({ data, api, refresh, memberId, initialTargetId
     </section>
     <RoutineHistory api={api} memberId={memberId} users={data.users} revision={workoutRevision} />
     {activeRoutine && <WorkoutRecordDialog key={activeRoutine.id} api={api} routine={activeRoutine} catalog={data.exercises}
+      cancelled={() => { cancelledJustNow.current = true; }}
       close={() => {
         openTraining("");
+        if (cancelledJustNow.current) {
+          try { if (memberId) sessionStorage.removeItem(continueStorageKey(memberId)); } catch { /* Optional storage. */ }
+          cancelledJustNow.current = false;
+          return;
+        }
         if (memberId) try {
           if (savedJustNow.current) { sessionStorage.removeItem(continueStorageKey(memberId)); setContinueTrainingId(""); savedJustNow.current = false; }
           else { sessionStorage.setItem(continueStorageKey(memberId), activeRoutine.id); setContinueTrainingId(activeRoutine.id); }

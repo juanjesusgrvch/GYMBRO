@@ -19,8 +19,7 @@ export function RoutineIconDisplay({ icon }: { icon?: RoutineIcon }) {
 export function RoutineIconPicker({ value, onChange, disabled }: {
   value: RoutineIcon; onChange: (icon: RoutineIcon) => void; disabled: boolean;
 }) {
-  return <div className="routine-icon-picker">
-    <span>Seleccionar icono</span>
+  return <div className="routine-icon-picker" aria-label="Seleccionar icono">
     <IconPicker value={value} onChange={(item) => {
       const icon = routineIcons.find((entry) => entry === item);
       if (icon) onChange(icon);

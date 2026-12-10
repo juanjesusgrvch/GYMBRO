@@ -8,15 +8,15 @@ import { localExerciseMediaReferences } from "./exercise-media";
 import { db } from "./firebase";
 import { gymCollection } from "./gyms";
 
-type StoredExercise = Exercise & Pick<CatalogExercise, "secondaryMuscles" | "categories"> & {
+type StoredExercise = Exercise & Pick<CatalogExercise, "secondaryMuscles" | "categories" | "videoUrl"> & {
   variantIds: string[]; techniqueRecommendation: string; variantDetails?: CatalogExercise["variants"];
 };
 type Actor = { uid: string; role: StaffRole };
-type ExerciseInput = Pick<Exercise, "name" | "muscleGroup" | "iconUrl"> & {
+type ExerciseInput = Pick<Exercise, "name" | "muscleGroup" | "iconUrl"> & { videoUrl?: string | null;
   id?: string;
   scope?: "gym" | "global";
   techniqueRecommendation: string;
-  variants: { variantId?: string; variantName: string }[];
+  variants: { variantId?: string; variantName: string; implement?: string }[];
 };
 
 function globalExercises() {
@@ -41,8 +41,8 @@ export function exerciseRefs(id: string, gymId: string) {
 function catalogExercise(doc: DocumentSnapshot, scope: "gym" | "global"): CatalogExercise {
   const exercise = doc.data() as StoredExercise | CatalogExercise;
   if (!("variantIds" in exercise)) return { ...exercise, scope };
-  const { id, name, muscleGroup, techniqueRecommendation, iconUrl, mediaReferenceId, createdBy, variants, variantIds, variantDetails, secondaryMuscles, categories } = exercise;
-  return { id, name, muscleGroup, techniqueRecommendation, iconUrl, mediaReferenceId, createdBy, scope,
+  const { id, name, muscleGroup, techniqueRecommendation, iconUrl, videoUrl, mediaReferenceId, createdBy, variants, variantIds, variantDetails, secondaryMuscles, categories } = exercise;
+  return { id, name, muscleGroup, techniqueRecommendation, iconUrl, videoUrl, mediaReferenceId, createdBy, scope,
     ...(secondaryMuscles ? { secondaryMuscles } : {}), ...(categories ? { categories } : {}),
     variants: variantDetails ?? variants.map((variantName, index) => ({ variantName, variantId: variantIds[index] })) };
 }
@@ -109,7 +109,7 @@ export async function saveExercise(actor: Actor, { id, scope, variants, iconUrl,
     }
     const details = variants.map(({ variantId, variantName }) => ({
       ...current?.variants.find((variant) => variant.variantId === variantId),
-      variantId: variantId ?? randomUUID(), variantName,
+      variantId: variantId ?? randomUUID(), variantName, ...(variants.find((entry) => entry.variantId === variantId)?.implement ? { implement: variants.find((entry) => entry.variantId === variantId)?.implement } : {}),
     }));
     const existing = (ref === local ? localDoc : globalDoc).data() as StoredExercise | undefined;
     const entry: StoredExercise = {

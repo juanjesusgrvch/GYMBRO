@@ -13,7 +13,6 @@ import { RoutineWorkspace } from "./routine-workspace";
 import { ExerciseCatalogPanel } from "./exercise-catalog-panel";
 import { StaffEntry } from "./staff-entry";
 import { MemberProfile } from "./member-profile";
-import { PolishedToastSurface } from "./ui/halo-toast";
 import { formatDate, Loading, Notice, Shell, useSession } from "./shared";
 
 const socialIcons = { whatsapp: MessageCircle, facebook: Facebook, instagram: Instagram, tiktok: Music2, maps: MapPin };
@@ -150,7 +149,7 @@ function MemberHome({ sessionId, uid, gymId, mode }: { sessionId: string; uid: s
     };
   }, [day, gymId, request]);
 
-  return <Shell area={mode === "gym" ? "En el gimnasio" : "Desde casa"} title={data?.gym.name} mode={mode} showArea
+  return <Shell area={mode === "gym" ? "En el gimnasio" : "Desde casa"} title={data?.gym.name} mode={mode} showArea hideLogout
     actions={<MemberProfile api={request} onLogout={() => void signOut(clientAuth(mode))} />} footer={<MemberLinks links={data?.links} />}>
     {error ? <><Notice>{error}</Notice><button className="button button-secondary" onClick={() => { setError(""); retry(attempt + 1); }}>Reintentar</button></>
       : !data ? <Loading /> : <>
@@ -164,9 +163,12 @@ function MemberHome({ sessionId, uid, gymId, mode }: { sessionId: string; uid: s
           </div>
           <div className="hero-icon"><Dumbbell size={58} strokeWidth={1.25} aria-hidden /></div>
         </section>
-        {showDuesToast && data.user.paymentExpiryDate && <aside className="member-dues-toast">
-          <CalendarDays size={18} aria-hidden />
-          <PolishedToastSurface className="member-dues-polished" title={(() => {
+        <div className="tile member-dues"><CalendarDays size={21} aria-hidden /><div>
+          <strong>{data.membershipStatus === "expired" ? "Cuota vencida" : data.membershipStatus === "unregistered" ? "Sin cuota registrada" : "Cuota activa"}</strong>
+          <span>{data.user.paymentExpiryDate
+            ? `${data.membershipStatus === "expired" ? "Venció el" : "Próximo vencimiento"} ${formatDate(data.user.paymentExpiryDate)}`
+            : "Consultá en Recepción"}</span>
+          {showDuesToast && data.user.paymentExpiryDate && <small className="member-dues-notice">{(() => {
             const expiryDay = Date.parse(`${data.user.paymentExpiryDate}T00:00:00Z`);
             const today = Date.parse(`${data.today}T00:00:00Z`);
             const remaining = Math.round((expiryDay - today) / 86_400_000);
@@ -174,14 +176,7 @@ function MemberHome({ sessionId, uid, gymId, mode }: { sessionId: string; uid: s
             if (remaining === 1) return "Te queda 1 día de cuota.";
             if (remaining === 0) return "Tu cuota vence hoy.";
             return `Tu cuota está vencida hace ${Math.abs(remaining)} ${Math.abs(remaining) === 1 ? "día" : "días"}.`;
-          })()} />
-          <button type="button" className="member-dues-toast-close" aria-label="Cerrar aviso" onClick={() => setShowDuesToast(false)}>×</button>
-        </aside>}
-        <div className="tile member-dues"><CalendarDays size={21} aria-hidden /><div>
-          <strong>{data.membershipStatus === "expired" ? "Cuota vencida" : data.membershipStatus === "unregistered" ? "Sin cuota registrada" : "Cuota activa"}</strong>
-          <span>{data.user.paymentExpiryDate
-            ? `${data.membershipStatus === "expired" ? "Venció el" : "Próximo vencimiento"} ${formatDate(data.user.paymentExpiryDate)}`
-            : "Consultá en Recepción"}</span>
+          })()} <button type="button" className="member-dues-notice-close" aria-label="Ocultar aviso" onClick={() => setShowDuesToast(false)}>×</button></small>}
         </div></div>
         <nav className="admin-tabs" aria-label="Mi entrenamiento">
           <button type="button" aria-pressed={tab === "routines"} onClick={() => setTab("routines")}><ClipboardList size={19} /> Rutinas</button>

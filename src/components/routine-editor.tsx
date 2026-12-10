@@ -155,7 +155,7 @@ export function RoutineEditor({ data, routine, suggestion, initialUserId, refres
         const exercise = data.exercises.find(({ id }) => id === item.exerciseId) ?? item.snapshot;
         const compact = Boolean(routine) && expandedLine !== item.key;
         return compact ? <article className="assigned-routine-exercise-summary" key={item.key}>
-          <div><strong>{exercise?.name ?? "Ejercicio"}</strong><small>{item.variantName}{item.implement ? ` · ${item.implement}` : ""} · {item.targetSets} series</small></div>
+          <div className="assigned-routine-exercise-identity">{exercise && <ExerciseMediaImage referenceId={exercise.mediaReferenceId} src={exercise.iconUrl} alt="" className="assigned-routine-exercise-thumb" />}<span><strong>{exercise?.name ?? "Ejercicio"}</strong><small>{item.variantName}{item.implement ? ` · ${item.implement}` : ""} · {item.targetSets} series</small></span></div>
           <div className="staff-key-actions">
             <button className="button button-secondary" type="button" aria-label={`Editar ${exercise?.name ?? "ejercicio"}`} onClick={() => setExpandedLine(item.key)}><Pencil size={16} /> Editar</button>
             {items.length > 1 && <button className="button button-quiet" type="button" aria-label={`Quitar ${exercise?.name ?? "ejercicio"}`} onClick={() => setItems(items.filter((other) => other.key !== item.key))}><Trash2 size={16} /> Quitar</button>}

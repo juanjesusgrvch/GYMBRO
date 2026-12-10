@@ -39,6 +39,15 @@ export function DashboardDialog({ title, close, children, actions, headerAction,
   </dialog>;
 }
 
+export function CompactDialog({ title, close, children }: { title: string; close: () => void; children: ReactNode }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => { ref.current?.showModal(); return () => ref.current?.close(); }, []);
+  return <dialog ref={ref} className="compact-dialog" onCancel={(event) => { event.preventDefault(); close(); }}>
+    <div className="compact-dialog-header"><h2>{title}</h2><button className="button button-quiet" type="button" aria-label="Cerrar" onClick={close}>×</button></div>
+    <div className="compact-dialog-body">{children}</div>
+  </dialog>;
+}
+
 function DialogExpandedContent({ title, heading, actions, headerAction, contentClassName, children, leading }: {
   title: string; heading: string; actions?: ReactNode; headerAction?: ReactNode; contentClassName: string; children: ReactNode; leading?: ReactNode;
 }) {

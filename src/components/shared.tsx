@@ -58,8 +58,8 @@ export function useSession(mode: "default" | "gym" = "default") {
   return { session, configurationError };
 }
 
-export function Shell({ children, area, mode = "default", showArea = false, footer, title, actions }: {
-  children: ReactNode; area: string; mode?: "default" | "gym"; showArea?: boolean; footer?: ReactNode; title?: string; actions?: ReactNode;
+export function Shell({ children, area, mode = "default", showArea = false, footer, title, actions, hideLogout = false }: {
+  children: ReactNode; area: string; mode?: "default" | "gym"; showArea?: boolean; footer?: ReactNode; title?: string; actions?: ReactNode; hideLogout?: boolean;
 }) {
   const [error, setError] = useState("");
   return <>
@@ -68,9 +68,9 @@ export function Shell({ children, area, mode = "default", showArea = false, foot
         <Brand href={mode === "gym" ? "/?acceso=gimnasio" : "/"} title={title || "GYMPRO"} />
         <span className={showArea ? "area-label area-label-mobile" : "area-label"}>{area}</span>
         {actions}
-        <button className="button button-quiet logout" type="button" onClick={() => {
+        {!hideLogout && <button className="button button-quiet logout" type="button" onClick={() => {
           void signOut(clientAuth(mode)).catch(() => setError("No se pudo cerrar la sesión. Volvé a intentar."));
-        }}><LogOut size={17} aria-hidden /> <span>Salir</span></button>
+        }}><LogOut size={17} aria-hidden /> <span>Salir</span></button>}
       </div>
     </header>
     <main className="shell">

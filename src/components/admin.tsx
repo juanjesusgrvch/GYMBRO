@@ -7,6 +7,7 @@ import { type StaffRole } from "@/lib/access";
 import { errorMessage } from "@/lib/api";
 import { ExerciseCatalogPanel } from "./exercise-catalog-panel";
 import { ExerciseMediaPicker } from "./exercise-media-picker";
+import { ExerciseMediaImage } from "./exercise-media-image";
 import { DashboardDialog } from "./dashboard-fields";
 import type { AdminData, CatalogExercise } from "@/lib/models";
 import { Login } from "./login";
@@ -24,6 +25,7 @@ import { showPolishedToast } from "./ui/halo-toast";
 import { CopyButton } from "./ui/copy-button";
 import { ExternalLink } from "lucide-react";
 import { HaloSelectField } from "./ui/halo-select-field";
+import { HaloTabs, HaloTabsIndicator, HaloTabsList, HaloTabsTrigger } from "./ui/halo-tabs";
 
 export function AdminScreen() {
   const { session } = useSession();
@@ -194,9 +196,10 @@ function ExerciseEditor({ exercise, scope, refresh, onSaved, canDelete }: {
   const [variants, setVariants] = useState<{ key: string; variantId?: string }[]>(() => exercise?.variants.map(({ variantId }) => ({ key: variantId, variantId }))
     ?? [{ key: "new-0", variantId: undefined }]);
   const nextKey = useRef(1);
+  const [selectedVariant, setSelectedVariant] = useState(0);
 
   useEffect(() => {
-    if (exercise) setVariants(exercise.variants.map(({ variantId }) => ({ key: variantId, variantId })));
+    if (exercise) { setVariants(exercise.variants.map(({ variantId }) => ({ key: variantId, variantId }))); setSelectedVariant(0); }
   }, [exercise]);
 
   async function remove() {
@@ -223,26 +226,38 @@ function ExerciseEditor({ exercise, scope, refresh, onSaved, canDelete }: {
     void save({
       id: exercise?.id, scope, name: form.get("name"), muscleGroup: form.get("muscleGroup"),
       techniqueRecommendation: form.get("technique"),
-      variants: variants.map(({ key, variantId }) => ({ variantId, variantName: form.get(key) })),
+      videoUrl: form.get("videoUrl") || null,
+      variants: variants.map(({ key, variantId }) => ({ variantId, variantName: form.get(`${key}-name`), implement: form.get(`${key}-implement`) })),
     });
   }
 
   return <form className="editor" onSubmit={submit}>
     <h2>{exercise ? "Editar ejercicio" : "Alta de ejercicio"}</h2>
+    {exercise && <div className="exercise-media-current"><ExerciseMediaImage referenceId={exercise.mediaReferenceId} src={exercise.iconUrl} alt="Imagen actual del ejercicio" /></div>}
     <div className="editor-grid">
       <label>Nombre<input name="name" required maxLength={100} defaultValue={exercise?.name} /></label>
       <label>Grupo muscular<input name="muscleGroup" required maxLength={100} defaultValue={exercise?.muscleGroup} /></label>
     </div>
     <label>Recomendación técnica<textarea name="technique" rows={3} maxLength={2000} defaultValue={exercise?.techniqueRecommendation} /></label>
-    <fieldset className="repeat-fields"><legend>Variantes</legend>
-      {variants.map(({ key, variantId }, index) => <div className="repeating-row" key={key}>
-        <label>Variante {index + 1}<input name={key} required maxLength={100}
-          defaultValue={exercise?.variants.find((item) => item.variantId === variantId)?.variantName} /></label>
-        {!variantId && variants.length > 1 && <button className="button button-secondary" type="button"
-          onClick={() => setVariants((previous) => previous.filter((item) => item.key !== key))}>Quitar</button>}
-      </div>)}
+    <label>Enlace de video<input name="videoUrl" type="url" maxLength={2048} placeholder="https://" defaultValue={exercise?.videoUrl ?? ""} /></label>
+    <HaloTabs value={String(selectedVariant)} onValueChange={(value) => setSelectedVariant(Number(value))}>
+      <HaloTabsList variant="outline" className="exercise-editor-variant-tabs">
+        {variants.map(({ key }, index) => <HaloTabsTrigger key={key} value={String(index)}>Variante {index + 1}</HaloTabsTrigger>)}
+        <HaloTabsIndicator variant="pill" />
+      </HaloTabsList>
+    </HaloTabs>
+    <fieldset className="exercise-variant-editor">
+      {variants.map(({ key, variantId }, index) => {
+        const current = exercise?.variants.find((item) => item.variantId === variantId);
+        if (index !== selectedVariant) return <div key={key}><input type="hidden" name={`${key}-name`} defaultValue={current?.variantName} /><input type="hidden" name={`${key}-implement`} defaultValue={current?.implement ?? ""} /></div>;
+        return <div className="repeating-row" key={key}>
+          <label>Variante<input name={`${key}-name`} required maxLength={100} defaultValue={current?.variantName} /></label>
+          <label>Implemento<input name={`${key}-implement`} maxLength={100} defaultValue={current?.implement} /></label>
+          {!variantId && variants.length > 1 && <button className="button button-secondary" type="button" onClick={() => setVariants((previous) => previous.filter((item) => item.key !== key))}>Quitar</button>}
+        </div>;
+      })}
       <button className="button button-secondary" type="button" disabled={variants.length >= 20}
-        onClick={() => setVariants([...variants, { key: `new-${nextKey.current++}`, variantId: undefined }])}><Plus size={18} /> Agregar variante</button>
+        onClick={() => { setVariants([...variants, { key: `new-${nextKey.current++}`, variantId: undefined }]); setSelectedVariant(variants.length); }}><Plus size={18} /> Agregar variante</button>
     </fieldset>
     {deleteError && <Notice>{deleteError}</Notice>}
     <EditorStatus busy={busy || deleting} message={message} />

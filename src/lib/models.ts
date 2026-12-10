@@ -39,6 +39,7 @@ export interface ExerciseVariant {
   mediaType?: "gif" | "image";
   mediaReferenceId?: string;
   iconUrl?: string | null;
+  videoUrl?: string | null;
   primaryMuscle?: string;
   secondaryMuscles?: string[];
   categories?: string[];
@@ -64,6 +65,7 @@ export interface CatalogExercise {
   muscleGroup: string;
   techniqueRecommendation: string;
   iconUrl?: string | null;
+  videoUrl?: string | null;
   variants: ExerciseVariant[];
   createdBy?: string;
   secondaryMuscles?: string[];

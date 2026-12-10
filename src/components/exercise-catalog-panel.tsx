@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { type api as request } from "@/lib/api";
 import { searchExercises, variantLabel } from "@/lib/exercise-search";
 import type { AdminData, CatalogExercise, ExerciseVariant, WorkoutRecordRow } from "@/lib/models";
-import { DashboardDialog, localDate } from "./dashboard-fields";
+import { CompactDialog, DashboardDialog, localDate } from "./dashboard-fields";
 import { ExerciseMediaImage } from "./exercise-media-image";
 import { HaloSelectField } from "./ui/halo-select-field";
 import { HaloSwitch } from "./ui/halo-switch";
@@ -80,7 +80,7 @@ export function ExerciseCatalogPanel({ api, exercises, users = [], memberId, act
     <div className="desk-heading"><h2>Ejercicios</h2>{actions}</div>
     <ExerciseSearch query={query} count={matches.length} onChange={(value) => { setQuery(value); setPage(1); }} />
     <div className="exercise-filter-toolbar"><span className="field-caption">Buscar ejercicios</span><button className="button button-secondary" type="button" onClick={() => setFiltersOpen(true)}><Filter size={17} aria-hidden /> Filtros</button></div>
-    {filtersOpen && <DashboardDialog title="Filtros de ejercicios" close={() => setFiltersOpen(false)} leading={<Filter size={20} aria-hidden />}>
+    {filtersOpen && <CompactDialog title="Filtros de ejercicios" close={() => setFiltersOpen(false)}>
       <div className="exercise-facets">
       {facets.map(({ key, label }) => {
         const values = [...(options.get(key) ?? [])].sort(collator.compare);
@@ -91,7 +91,7 @@ export function ExerciseCatalogPanel({ api, exercises, users = [], memberId, act
       })}
       </div>
       <button className="button button-secondary" type="button" onClick={() => { setFilters({}); setPage(1); setFiltersOpen(false); }}>Limpiar filtros</button>
-    </DashboardDialog>}
+    </CompactDialog>}
     {Object.values(filters).some(Boolean) && <button className="button button-secondary" type="button"
       onClick={() => { setFilters({}); setPage(1); }}>Limpiar filtros</button>}
     {matches.length ? <ul className="workout-record-list">
