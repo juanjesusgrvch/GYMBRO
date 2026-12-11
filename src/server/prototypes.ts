@@ -80,5 +80,5 @@ export async function prototypeReview(gymId: string, id: string): Promise<Awaite
   const mapsUrl = legacyDestination(saved);
   if (!mapsUrl) return null;
   const gym = await db().collection("gyms").doc(gymId).get();
-  return gym.exists ? { name: gym.get("name") as string, mapsUrl, backgroundUrl: null } : null;
+  return gym.exists ? { title: "¿Te gusta este Gym?", placeName: gym.get("name") as string, name: gym.get("name") as string, mapsUrl, backgroundUrl: null } : null;
 }
