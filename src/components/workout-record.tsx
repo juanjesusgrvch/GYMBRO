@@ -55,11 +55,13 @@ export function WorkoutRecordDialog({ api, routine, catalog, record, staffUid, c
   }, [api, record, routineId, staffUid, attempt]);
 
   useEffect(() => {
-    if (!staffUid || record || editing || !data || data.workout.finished) return;
+    // El moderador puede abrir la ficha antes de que el socio empiece; en ese caso
+    // seguimos consultando hasta que aparezca la instancia online.
+    if (!staffUid || record || editing || (data?.workout.finished ?? false)) return;
     let active = true;
     const timer = setInterval(() => {
       void api<TrainingData | null>("staff-workout-active", { routineId, uid: staffUid })
-        .then((next) => { if (active && next) setData(next); }).catch(() => {});
+        .then((next) => { if (active && next) { setData(next); setLoading(false); setError(""); } }).catch(() => {});
     }, 2500);
     return () => { active = false; clearInterval(timer); };
   }, [api, data?.workout.finished, editing, record, routineId, staffUid]);

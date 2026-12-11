@@ -601,6 +601,8 @@ a.tile:hover, .routine-link:hover { border-color: #687046; background: var(--sur
 .training-guide-options [data-selected="true"] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--surface)); }
 
 /* Compact dialogs, adaptive enrollment fields, and consistent halo tab geometry. */
+.compact-filter-grid, .exercise-facets { display: flex; flex-direction: column; gap: .8rem; width: 100%; }
+.compact-filter-grid > *, .exercise-facets > * { width: 100%; min-width: 0; }
 [data-slot="halo-tabs-list"] { border-radius: .35rem !important; }
 [data-slot="halo-tabs-list"] [role="tab"],
 [data-slot="halo-tabs-indicator"], [data-slot="halo-tabs-indicator"] > span { border-radius: .3rem !important; }

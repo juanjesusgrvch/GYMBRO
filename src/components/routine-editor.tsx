@@ -153,6 +153,7 @@ export function RoutineEditor({ data, routine, suggestion, initialUserId, refres
     <fieldset className="repeat-fields" disabled={busy}><legend>Ejercicios de la rutina</legend>
       {items.map((item, index) => {
         const exercise = data.exercises.find(({ id }) => id === item.exerciseId) ?? item.snapshot;
+        const variant = exercise?.variants.find(({ variantId }) => variantId === item.variantId);
         const compact = Boolean(routine) && expandedLine !== item.key;
         return compact ? <article className="assigned-routine-exercise-summary" key={item.key}>
           <div className="assigned-routine-exercise-identity">{exercise && <ExerciseMediaImage referenceId={exercise.mediaReferenceId} src={exercise.iconUrl} alt="" className="assigned-routine-exercise-thumb" />}<span><strong>{exercise?.name ?? "Ejercicio"}</strong><small>{item.variantName}{item.implement ? ` · ${item.implement}` : ""} · {item.targetSets} series</small></span></div>
