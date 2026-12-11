@@ -122,6 +122,7 @@ export interface RoutineSuggestion {
 }
 
 export interface RoutinePreference { exerciseId: string; variantId: string }
+export interface ExerciseFavorite { exerciseId: string; variantId: string }
 
 export interface AttendanceLog<DateValue = string> {
   id: string;

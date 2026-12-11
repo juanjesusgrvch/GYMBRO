@@ -1,10 +1,10 @@
 "use client";
 
-import { ChevronRight, Dumbbell, Eye, Filter, Image as ImageIcon } from "lucide-react";
+import { ChevronRight, Dumbbell, Filter, Image as ImageIcon, Star } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { type api as request } from "@/lib/api";
 import { searchExercises, variantLabel } from "@/lib/exercise-search";
-import type { AdminData, CatalogExercise, ExerciseVariant, WorkoutRecordRow } from "@/lib/models";
+import type { AdminData, CatalogExercise, ExerciseFavorite, ExerciseVariant, WorkoutRecordRow } from "@/lib/models";
 import { CompactDialog, DashboardDialog, localDate } from "./dashboard-fields";
 import { ExerciseMediaImage } from "./exercise-media-image";
 import { HaloSelectField } from "./ui/halo-select-field";
@@ -39,6 +39,8 @@ export function ExerciseCatalogPanel({ api, exercises, users = [], memberId, act
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<{ exerciseId: string; variantId: string }>();
   const [tracked, setTracked] = useState<string[]>([]);
+  const [favorites, setFavorites] = useState<Set<string>>(new Set());
+  const [showAll, setShowAll] = useState(!memberId);
   const [revision, setRevision] = useState(0);
   const [filtersOpen, setFiltersOpen] = useState(false);
 
@@ -48,6 +50,15 @@ export function ExerciseCatalogPanel({ api, exercises, users = [], memberId, act
     void api<string[]>("workout-exercise-ids").then((ids) => { if (current) setTracked(ids); }).catch(() => {});
     return () => { current = false; };
   }, [api, memberId, revision]);
+
+  useEffect(() => {
+    if (!memberId) return;
+    let current = true;
+    void api<ExerciseFavorite[]>("exercise-favorites").then((items) => {
+      if (current) setFavorites(new Set(items.map(({ exerciseId, variantId }) => `${exerciseId}__${variantId}`)));
+    }).catch(() => {});
+    return () => { current = false; };
+  }, [api, memberId]);
 
   const { matches, options } = useMemo(() => {
     const search = searchExercises(exercises, query);
@@ -70,16 +81,37 @@ export function ExerciseCatalogPanel({ api, exercises, users = [], memberId, act
     const hasRecord = new Set(tracked);
     matches.sort((a, b) => Number(hasRecord.has(b.exercise.id)) - Number(hasRecord.has(a.exercise.id)) ||
       ((!hasRecord.has(a.exercise.id) && query.trim()) ? b.score - a.score : 0) || collator.compare(a.exercise.name, b.exercise.name));
-    return { matches, options };
-  }, [exercises, filters, query, tracked]);
+    const visible = memberId && !showAll
+      ? matches.map((entry) => ({ ...entry, variants: entry.variants.filter((variant) => favorites.has(`${entry.exercise.id}__${variant.variantId}`)) }))
+        .filter((entry) => entry.variants.length)
+      : matches;
+    return { matches: visible, options };
+  }, [exercises, favorites, filters, memberId, query, showAll, tracked]);
 
   const pageCount = Math.max(1, Math.ceil(matches.length / 10));
   const current = Math.min(page, pageCount);
   const exercise = exercises.find(({ id }) => id === selected?.exerciseId);
+  async function toggleFavorite(exerciseId: string, variantId: string) {
+    if (!memberId) return;
+    const key = `${exerciseId}__${variantId}`;
+    const favorite = !favorites.has(key);
+    setFavorites((previous) => {
+      const next = new Set(previous);
+      if (favorite) next.add(key); else next.delete(key);
+      return next;
+    });
+    try { await api("exercise-favorite-save", { exerciseId, variantId, favorite }); }
+    catch { setFavorites((previous) => { const next = new Set(previous); if (favorite) next.delete(key); else next.add(key); return next; }); }
+  }
   return <section className="admin-panel editor module-accent-exercises">
     <div className="desk-heading"><h2>Ejercicios</h2>{actions}</div>
-    <ExerciseSearch query={query} count={matches.length} onChange={(value) => { setQuery(value); setPage(1); }} />
-    <div className="exercise-filter-toolbar"><span className="field-caption">Buscar ejercicios</span><button className="button button-secondary" type="button" onClick={() => setFiltersOpen(true)}><Filter size={17} aria-hidden /> Filtros</button></div>
+    {(!memberId || showAll) && <>
+      <ExerciseSearch query={query} count={matches.length} onChange={(value) => { setQuery(value); setPage(1); }} />
+      <div className="exercise-filter-toolbar"><span className="field-caption">Buscar ejercicios</span><button className="button button-secondary" type="button" onClick={() => setFiltersOpen(true)}><Filter size={17} aria-hidden /> Filtros</button></div>
+    </>}
+    {memberId && <button className="button button-secondary exercise-catalog-toggle" type="button" onClick={() => { setShowAll((value) => !value); setPage(1); }}>
+      {showAll ? "Ver favoritos" : "Ver todos los ejercicios"}
+    </button>}
     {filtersOpen && <CompactDialog title="Filtros de ejercicios" close={() => setFiltersOpen(false)}>
       <div className="exercise-facets">
       {facets.map(({ key, label }) => {
@@ -95,23 +127,28 @@ export function ExerciseCatalogPanel({ api, exercises, users = [], memberId, act
     {Object.values(filters).some(Boolean) && <button className="button button-secondary" type="button"
       onClick={() => { setFilters({}); setPage(1); }}>Limpiar filtros</button>}
     {matches.length ? <ul className="workout-record-list">
-      {matches.slice((current - 1) * 10, current * 10).map(({ exercise, variants }) => <li key={exercise.id}>
+      {matches.slice((current - 1) * 10, current * 10).map(({ exercise, variants }) => <li className="exercise-catalog-item" key={exercise.id}>
         <button className={`exercise-catalog-row training-tone-${trainingTone([exercise.muscleGroup, ...variants.flatMap((variant) => [variant.primaryMuscle, ...(variant.categories ?? [])])])}`} type="button" onClick={() => setSelected({ exerciseId: exercise.id, variantId: variants[0].variantId })}>
           <span><strong>{exercise.name}</strong><small>{exercise.muscleGroup} · {variantLabel(variants[0])}</small></span>
           <ChevronRight size={18} aria-hidden />
         </button>
+        {memberId && <button className={`exercise-favorite-button${favorites.has(`${exercise.id}__${variants[0].variantId}`) ? " is-favorite" : ""}`} type="button"
+          aria-label={favorites.has(`${exercise.id}__${variants[0].variantId}`) ? "Quitar de favoritos" : "Agregar a favoritos"}
+          title={favorites.has(`${exercise.id}__${variants[0].variantId}`) ? "Quitar de favoritos" : "Agregar a favoritos"}
+          onClick={() => void toggleFavorite(exercise.id, variants[0].variantId)}><Star size={20} fill="currentColor" aria-hidden /></button>}
       </li>)}
     </ul> : <p className="muted">No hay ejercicios para esos filtros.</p>}
     <Pager page={current} pageCount={pageCount} change={setPage} />
     {exercise && selected && <ExerciseDialog key={exercise.id} exercise={exercise} initialVariant={selected.variantId}
       users={users} memberId={memberId} api={api} edit={edit} close={() => setSelected(undefined)}
-      saved={() => setRevision((value) => value + 1)} />}
+      saved={() => setRevision((value) => value + 1)} favoriteKeys={favorites} onFavorite={toggleFavorite} />}
   </section>;
 }
 
-export function ExerciseDialog({ exercise, initialVariant, users, memberId, api, close, saved, edit }: {
+export function ExerciseDialog({ exercise, initialVariant, users, memberId, api, close, saved, edit, favoriteKeys, onFavorite }: {
   exercise: CatalogExercise; initialVariant: string; users: AdminData["users"]; memberId?: string; api: typeof request;
   close: () => void; saved: () => void; edit?: (exercise: CatalogExercise) => ReactNode;
+  favoriteKeys?: Set<string>; onFavorite?: (exerciseId: string, variantId: string) => Promise<void>;
 }) {
   const [variantId, setVariantId] = useState(initialVariant);
   const [filterVariant, setFilterVariant] = useState(false);
@@ -126,19 +163,23 @@ export function ExerciseDialog({ exercise, initialVariant, users, memberId, api,
   const previewUrl = variant?.iconUrl ?? exercise.iconUrl;
   const previewReference = variant?.mediaReferenceId ?? exercise.mediaReferenceId;
   const hasPreview = Boolean(previewUrl || previewReference);
+  const isFavorite = favoriteKeys?.has(`${exercise.id}__${variantId}`) ?? false;
   const historyVariant = filterVariant || exercise.variants.length === 1 ? variantId : undefined;
   const { result, error } = useWorkoutHistory(api, tab === "history" ? uid : "", !memberId, page, revision, exercise.id, historyVariant);
   return <DashboardDialog title={exercise.name} close={close} leading={<Dumbbell size={20} aria-hidden />}>
     <section className="exercise-detail-summary">
-      <div className="exercise-detail-thumbnail">{previewUrl ? <ExerciseMediaImage referenceId={previewReference} src={previewUrl} alt="" /> : <ImageIcon size={28} aria-hidden />}</div>
+      <button className="exercise-detail-thumbnail" type="button" disabled={!hasPreview} aria-label="Ver vista previa" onClick={() => setPreview(true)}>
+        {previewUrl ? <ExerciseMediaImage referenceId={previewReference} src={previewUrl} alt="" /> : <ImageIcon size={28} aria-hidden />}
+      </button>
       <div className="exercise-detail-text-columns">
         <span className={`exercise-muscle-tag training-tone-${trainingTone([variant?.primaryMuscle, exercise.muscleGroup, ...(variant?.categories ?? []), ...(exercise.categories ?? [])])}`}>{variant?.primaryMuscle ?? exercise.muscleGroup}</span>
         <p>{variant ? variantLabel(variant) : exercise.muscleGroup}</p>
       </div>
       <div className="exercise-detail-actions">
         {edit?.(exercise)}
-        <button className="button button-secondary exercise-preview-icon" type="button" disabled={!hasPreview}
-          aria-label="Ver vista previa" title="Ver vista previa" onClick={() => setPreview(true)}><Eye size={18} aria-hidden /></button>
+        {memberId && onFavorite && <button className={`button button-secondary exercise-favorite-button${isFavorite ? " is-favorite" : ""}`} type="button"
+          aria-label={isFavorite ? "Quitar de favoritos" : "Agregar a favoritos"} title={isFavorite ? "Quitar de favoritos" : "Agregar a favoritos"}
+          onClick={() => void onFavorite(exercise.id, variantId)}><Star size={18} fill="currentColor" aria-hidden /></button>}
       </div>
     </section>
     {exercise.variants.length > 1 && <ExerciseOptions exercise={exercise} value={variantId} onChange={(id) => { setVariantId(id); setPage(1); }} />}

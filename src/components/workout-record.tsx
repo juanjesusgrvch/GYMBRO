@@ -248,7 +248,7 @@ function WorkoutRows({ data, api, staffUid, onBusy, onSaved, cancel, openExercis
     {data.routine.exercises.map((item) => {
       const exercise = data.exercises.find(({ id }) => id === item.baseExerciseId);
       return exercise && <WorkoutExerciseRows key={slotKey(item)} exercise={exercise} item={item}
-        rows={draft[slotKey(item)]} change={(rows) => change(item, rows)} busy={busy} openExercise={openExercise} />;
+        rows={draft[slotKey(item)]} change={(rows) => change(item, rows)} busy={busy} animate={!staffUid} openExercise={openExercise} />;
     })}
     {error && <Notice>{error}</Notice>}
     <div className="staff-key-actions">
@@ -258,8 +258,9 @@ function WorkoutRows({ data, api, staffUid, onBusy, onSaved, cancel, openExercis
   </form>;
 }
 
-function WorkoutExerciseRows({ exercise, item, rows, change, busy, openExercise }: {
+function WorkoutExerciseRows({ exercise, item, rows, change, busy, animate, openExercise }: {
   exercise: CatalogExercise; item: RoutineExercise; rows: DraftSet[]; change: (rows: DraftSet[]) => void; busy: boolean;
+  animate?: boolean;
   openExercise: (exercise: CatalogExercise, variantId: string) => void;
 }) {
   const selected = rows[0]?.variantId ?? item.defaultVariantId;
@@ -269,12 +270,24 @@ function WorkoutExerciseRows({ exercise, item, rows, change, busy, openExercise 
     return Number(row.reps) > 0 && (!allowsWeight(exercise, variant) || Boolean(row.weight));
   }).length;
   const [hideExtraNotice, setHideExtraNotice] = useState(false);
+  const [seriesAdded, setSeriesAdded] = useState(false);
+  const [completedFlash, setCompletedFlash] = useState(false);
+  const previousCompleted = useRef(completed);
   const empty = { weight: "", reps: "", variantId: selected };
+  useEffect(() => {
+    if (animate && previousCompleted.current < item.targetSets && completed >= item.targetSets) {
+      setCompletedFlash(true);
+      previousCompleted.current = completed;
+      const timer = window.setTimeout(() => setCompletedFlash(false), 1100);
+      return () => window.clearTimeout(timer);
+    }
+    previousCompleted.current = completed;
+  }, [animate, completed, item.targetSets]);
   function update(index: number, patch: Partial<DraftSet>) {
     change(rows.map((row, position) => position === index ? { ...row, ...patch } : row));
   }
 
-  return <fieldset className="workout-item editor" disabled={busy}>
+  return <fieldset className={`workout-item editor${completed >= item.targetSets ? " workout-item-complete" : ""}${completedFlash ? " workout-item-complete-flash" : ""}${seriesAdded ? " workout-item-series-added" : ""}`} disabled={busy}>
     <ExerciseHeading item={item} exercise={exercise} variantId={selected} openExercise={openExercise} />
     {exercise.variants.length > 1 && <ExerciseOptions exercise={exercise} value={selected} onChange={(variantId) =>
       change(rows.map((row) => ({ ...row, variantId })))} />}
@@ -303,11 +316,11 @@ function WorkoutExerciseRows({ exercise, item, rows, change, busy, openExercise 
     })}
     {rows.length > item.targetSets && !hideExtraNotice && <div className="workout-extra-series-notice" role="status">
       <span>Superaste las {item.targetSets} series pautadas. Puedes continuar y guardar mas.</span>
-      <button type="button" aria-label="Ocultar aviso" onClick={() => setHideExtraNotice(true)}>×</button>
+      <button type="button" aria-label="Ocultar aviso" onClick={() => setHideExtraNotice(true)}>.</button>
     </div>}
     <div className="staff-key-actions">
       <button className="button button-secondary" type="button" disabled={rows.length >= 40}
-        onClick={() => { setHideExtraNotice(false); change([...rows, { ...(rows[0] ?? empty) }]); }}><Plus size={16} /> Agregar serie</button>
+        onClick={() => { setHideExtraNotice(false); if (animate) { setSeriesAdded(true); window.setTimeout(() => setSeriesAdded(false), 650); } change([...rows, { ...(rows[0] ?? empty) }]); }}><Plus size={16} /> Agregar serie</button>
       <small className={completed < item.targetSets ? "workout-missing-count" : "muted"}>
         {completed} de {item.targetSets} series completas{completed < item.targetSets ? ` - Faltan ${item.targetSets - completed} datos` : ""}
       </small>

@@ -108,8 +108,8 @@ function TicketForm({ id, draft, plans, onClosed, onFailed }: {
     <MemberFields enrollment name={draft?.name} dateOfBirth={draft?.dateOfBirth} gender={draft?.gender} />
     <div className="editor-grid">
       <div className="ticket-pin">
-        <label>PIN de 4 dígitos<input value={pin} onChange={(event) => setPin(event.target.value.replace(/\D/g, "").slice(0, 4))}
-          inputMode="numeric" autoComplete="off" maxLength={4} required /></label>
+        <label>PIN de 4 a 12 dígitos<input value={pin} onChange={(event) => setPin(event.target.value.replace(/\D/g, "").slice(0, 12))}
+          inputMode="numeric" autoComplete="off" minLength={4} maxLength={12} pattern="[0-9]{4,12}" required /></label>
         <button className="button button-secondary" disabled={!!busy} type="button"
           onClick={() => void draw()}>{busy === "pin" ? "Sorteando…" : "Sortear PIN"}</button>
       </div>

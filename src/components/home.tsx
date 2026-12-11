@@ -164,6 +164,7 @@ function MemberHome({ sessionId, uid, gymId, mode }: { sessionId: string; uid: s
           <div className="hero-icon"><Dumbbell size={58} strokeWidth={1.25} aria-hidden /></div>
         </section>
         {showDuesToast && <div className="tile member-dues"><CalendarDays size={21} aria-hidden /><div>
+          <button type="button" className="member-dues-close" aria-label="Ocultar aviso de cuota" onClick={() => setShowDuesToast(false)}>×</button>
           <strong>{data.membershipStatus === "expired" ? "Cuota vencida" : data.membershipStatus === "unregistered" ? "Sin cuota registrada" : "Cuota activa"}</strong>
           <span>{data.user.paymentExpiryDate
             ? `${data.membershipStatus === "expired" ? "Venció el" : "Próximo vencimiento"} ${formatDate(data.user.paymentExpiryDate)}`
@@ -176,7 +177,7 @@ function MemberHome({ sessionId, uid, gymId, mode }: { sessionId: string; uid: s
             if (remaining === 1) return "Te queda 1 día de cuota.";
             if (remaining === 0) return "Tu cuota vence hoy.";
             return `Tu cuota está vencida hace ${Math.abs(remaining)} ${Math.abs(remaining) === 1 ? "día" : "días"}.`;
-          })()} <button type="button" className="member-dues-notice-close" aria-label="Ocultar aviso" onClick={() => setShowDuesToast(false)}>×</button></small>}
+          })()}</small>}
         </div></div>}
         <nav className="admin-tabs" aria-label="Mi entrenamiento">
           <button type="button" aria-pressed={tab === "routines"} onClick={() => setTab("routines")}><ClipboardList size={19} /> Rutinas</button>

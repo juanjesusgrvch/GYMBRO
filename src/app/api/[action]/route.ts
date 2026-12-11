@@ -24,6 +24,7 @@ import { isGoogleMapsUrl, maxReviewBackgroundBase64, prototypeRedirect } from "@
 import { reviewSettings, saveReview, saveReviewMaps } from "@/server/reviews";
 import { cancelWorkout, finishWorkout, getProgress, resumeAnyWorkout, resumeWorkout, saveSeries, saveWorkoutRecord, startWorkout, workoutExerciseIds, workoutHistory, workoutRecord } from "@/server/training";
 import { saveMemberPhoto, MAX_MEMBER_PHOTO_BYTES } from "@/server/member-photo";
+import { exerciseFavorites, setExerciseFavorite } from "@/server/exercise-favorites";
 
 export const runtime = "nodejs";
 
@@ -50,12 +51,12 @@ const homeCode = z.string().trim().regex(/^[A-HJ-NP-Z2-9]{8}$/i).transform((valu
 const ticketId = z.string().regex(/^[a-f0-9]{32}$/);
 const mapsLink = z.string().trim().max(2048).refine(isGoogleMapsUrl, "Pegá un enlace HTTPS de Google Maps o del Perfil de Negocio.");
 const enrollmentFields = z.object({
-  name: z.string().max(100), dateOfBirth: z.string().max(10), gender: z.string().max(1), pin: z.string().max(4),
+  name: z.string().max(100), dateOfBirth: z.string().max(10), gender: z.string().max(1), pin: memberPin,
   source: z.enum(["new", "prepaid"]), planId: z.string().max(80), amount: z.string().max(12), paidOn: z.string().max(10),
 });
 const enrollmentClose = enrollmentFields.extend({
   name: shortText, dateOfBirth: dateInput,
-  gender: z.enum(["M", "F", "X"]), pin: qrPin, planId: id,
+  gender: z.enum(["M", "F", "X"]), pin: memberPin, planId: id,
   amount: z.string().trim().regex(/^\d{1,9}([.,]\d{1,2})?$/).transform((value) => Math.round(Number(value.replace(",", ".")) * 100)).pipe(amount),
   paidOn: z.union([z.literal(""), dateInput]),
 }).refine((entry) => entry.source === "new" || Boolean(entry.paidOn), { path: ["paidOn"], message: "Ingresá la fecha que abonó." });
@@ -408,6 +409,14 @@ async function handle(request: NextRequest, action: string, input: unknown) {
       const body = workoutHistoryInput.parse(input);
       return workoutHistory(user.uid, gymId, body.page, body.exerciseId, body.variantId);
     }
+    case "exercise-favorites":
+      if (role || user.member !== true) throw new RequestError(403, "Acceso exclusivo de socios.");
+      return exerciseFavorites(user.uid, gymId);
+    case "exercise-favorite-save": {
+      if (role || user.member !== true) throw new RequestError(403, "Acceso exclusivo de socios.");
+      const favorite = z.object({ exerciseId: id, variantId: id, favorite: z.boolean() }).parse(input);
+      return setExerciseFavorite(user.uid, gymId, favorite.exerciseId, favorite.variantId, favorite.favorite);
+    }
     case "workout-exercise-ids": return workoutExerciseIds(user.uid, gymId);
     case "workout-record": return workoutRecord(user.uid, workoutRecordInput.parse(input).workoutId, gymId);
     case "workout-save": return saveWorkoutRecord(user.uid, workoutSaveInput.parse(input), gymId, false);
@@ -436,7 +445,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       const field = action === "enroll-close" ? error.issues[0]?.path.at(-1) : undefined;
       const enrollmentMessages: Record<string, string> = {
         name: "Ingresá el nombre y apellido del socio.", dateOfBirth: "Ingresá una fecha de nacimiento válida.",
-        gender: "Seleccioná el género del socio.", pin: "Generá un PIN válido de 4 dígitos.",
+        gender: "Seleccioná el género del socio.", pin: "Generá un PIN válido de 4 a 12 dígitos.",
         planId: "Seleccioná un plan válido.", amount: "Ingresá un importe mayor a cero.", paidOn: "Ingresá la fecha del primer pago.",
       };
       return NextResponse.json({ message: issue?.message ?? (typeof field === "string" ? enrollmentMessages[field] : undefined)
