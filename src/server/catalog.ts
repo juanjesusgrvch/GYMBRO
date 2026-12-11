@@ -39,6 +39,7 @@ export async function adminOverview(gymId = defaultGymId, role: StaffRole = "dev
 
 type RoutineInput = Pick<Routine, "userId" | "routineName" | "icon"> & {
   id?: string;
+  editableBy?: string;
   exercises: RoutineExerciseInput[];
 };
 
@@ -78,7 +79,7 @@ export async function routinePreferences(gymId: string, uid: string): Promise<Ro
   }).slice(0, 40);
 }
 
-export async function saveRoutine({ id, userId, routineName, icon, exercises }: RoutineInput, gymId: string, actor: { uid: string; member: boolean }) {
+export async function saveRoutine({ id, userId, routineName, icon, exercises, editableBy }: RoutineInput, gymId: string, actor: { uid: string; member: boolean }) {
   if (actor.member && actor.uid !== userId) throw new RequestError(403, "Esta rutina no te pertenece.");
   const store = db();
   const ref = gymCollection(gymId, "routines").doc(id ?? randomUUID());
@@ -92,7 +93,7 @@ export async function saveRoutine({ id, userId, routineName, icon, exercises }: 
       throw new RequestError(404, "Socio inexistente.");
     }
     if (id && !current.exists) throw new RequestError(404, "Rutina inexistente.");
-    if (actor.member && current.exists && current.get("createdBy") !== actor.uid) {
+    if (actor.member && current.exists && current.get("createdBy") !== actor.uid && current.get("editableBy") !== actor.uid) {
       throw new RequestError(403, "Solo podés editar las rutinas que creaste.");
     }
     if (current.exists && current.get("userId") !== userId) {
@@ -149,6 +150,7 @@ export async function saveRoutine({ id, userId, routineName, icon, exercises }: 
       id: ref.id, userId, routineName,
       ...(savedIcon ? { icon: savedIcon } : {}),
       ...(current.exists ? (current.get("createdBy") ? { createdBy: current.get("createdBy") } : {}) : { createdBy: actor.uid }),
+      ...(editableBy ?? current.get("editableBy") ? { editableBy: editableBy ?? current.get("editableBy") } : {}),
       exercises: rows.map((row) => {
         const { createdBy: _, ...exerciseSnapshot } = resolved.get(row.baseExerciseId)!;
         return { ...row, nameSnapshot: exerciseSnapshot.name, exerciseSnapshot };

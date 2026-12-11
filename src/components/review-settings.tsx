@@ -68,7 +68,8 @@ export function ReviewManagement({ onSaved }: { onSaved?: (settings: ReviewSetti
 function ReviewEditor({ onSaved }: { onSaved?: (settings: ReviewSettings) => void }) {
   const request = useStaffApi();
   const [settings, setSettings] = useState<ReviewSettings>();
-  const [name, setName] = useState("");
+  const [title, setTitle] = useState("");
+  const [placeName, setPlaceName] = useState("");
   const [mapsUrl, setMapsUrl] = useState("");
   const [background, setBackground] = useState<Blob | null>();
   const [preview, setPreview] = useState("");
@@ -82,7 +83,8 @@ function ReviewEditor({ onSaved }: { onSaved?: (settings: ReviewSettings) => voi
     request<ReviewSettings>("review-settings").then((result) => {
       if (!mounted) return;
       setSettings(result);
-      setName(result.name);
+      setTitle(result.title);
+      setPlaceName(result.placeName);
       setMapsUrl(result.mapsUrl);
     }).catch((error) => { if (mounted) setNotice({ ok: false, text: errorMessage(error) }); });
     return () => { mounted = false; };
@@ -121,11 +123,12 @@ function ReviewEditor({ onSaved }: { onSaved?: (settings: ReviewSettings) => voi
     setNotice(undefined);
     try {
       const data = await request<ReviewSettings>("review-save", {
-        name, mapsUrl, background: background instanceof Blob ? await encodeBackground(background) : background,
+        title, placeName, mapsUrl, background: background instanceof Blob ? await encodeBackground(background) : background,
       });
       setSettings(data);
       onSaved?.(data);
-      setName(data.name);
+      setTitle(data.title);
+      setPlaceName(data.placeName);
       setMapsUrl(data.mapsUrl);
       setBackground(undefined);
       setNotice({ ok: true, text: "Página de reseñas guardada." });
@@ -148,8 +151,10 @@ function ReviewEditor({ onSaved }: { onSaved?: (settings: ReviewSettings) => voi
   return <div className="editor review-editor">
     <form className="editor" onSubmit={(event) => void save(event)}>
       <div className="editor-grid">
-        <label>Nombre visible del gimnasio<input value={name} required maxLength={100} disabled={busy}
-          onChange={(event) => setName(event.currentTarget.value)} /></label>
+        <label>Título de la página<input value={title} required maxLength={100} disabled={busy}
+          onChange={(event) => setTitle(event.currentTarget.value)} /></label>
+        <label>Nombre del lugar<input value={placeName} required maxLength={100} disabled={busy}
+          onChange={(event) => setPlaceName(event.currentTarget.value)} /></label>
         <label>Enlace de Google Maps<input value={mapsUrl} required type="url" maxLength={2048} disabled={busy}
           placeholder="https://…" onChange={(event) => setMapsUrl(event.currentTarget.value)} /></label>
       </div>

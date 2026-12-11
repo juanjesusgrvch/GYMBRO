@@ -3,7 +3,7 @@
 import { ChevronDown, ChevronRight, Pencil, Plus, Share2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { errorMessage, type api as request } from "@/lib/api";
-import type { AdminData, CatalogExercise, Routine, RoutineSuggestion, TrainingPreferences } from "@/lib/models";
+import type { AdminData, CatalogExercise, Routine, RoutineSuggestion, TrainingData, TrainingPreferences } from "@/lib/models";
 import { normalizeRoutineLabel, routineLevels, trainingBlocks, type RoutineLevel, type TrainingBlock } from "@/lib/routine-options";
 import { DashboardDialog } from "./dashboard-fields";
 import { ExerciseDialog } from "./exercise-catalog-panel";
@@ -53,10 +53,13 @@ export function RoutineWorkspace({ data, api, refresh, memberId, initialTargetId
   const [guideBusy, setGuideBusy] = useState(false);
   const [guideError, setGuideError] = useState("");
   const [continueTrainingId, setContinueTrainingId] = useState("");
+  const [onlineTraining, setOnlineTraining] = useState<TrainingData | null>();
+  const [pendingTrainingId, setPendingTrainingId] = useState("");
   const [highlightRoutineId, setHighlightRoutineId] = useState("");
   const savedJustNow = useRef(false);
   const cancelledJustNow = useRef(false);
   const editor = useRef<HTMLDivElement>(null);
+  const assignedRef = useRef<HTMLElement>(null);
   const activeRoutine = data.routines.find(({ id }) => id === trainingId);
   const membersWithRoutines = data.users.flatMap((user) => {
     const routines = data.routines.filter((routine) => routine.userId === user.id);
@@ -88,7 +91,22 @@ export function RoutineWorkspace({ data, api, refresh, memberId, initialTargetId
     } catch { /* The guided start can be used without browser storage. */ }
   }, [initialPreferences, memberId]);
 
+  useEffect(() => {
+    if (!memberId) return;
+    let active = true;
+    api<TrainingData | null>("workout-active-any").then((result) => {
+      if (!active) return;
+      setOnlineTraining(result);
+      setContinueTrainingId(result?.workout.routineId ?? "");
+    }).catch(() => { if (active) setOnlineTraining(null); });
+    return () => { active = false; };
+  }, [api, memberId]);
+
   function openTraining(id: string) {
+    if (memberId && id && onlineTraining && onlineTraining.workout.routineId !== id) {
+      setPendingTrainingId(id);
+      return;
+    }
     const url = new URL(window.location.href);
     if (id) url.searchParams.set("rutina", id);
     else url.searchParams.delete("rutina");
@@ -117,8 +135,12 @@ export function RoutineWorkspace({ data, api, refresh, memberId, initialTargetId
   }
 
   function beginRecommendedTraining() {
-    const target = data.routines.some(({ id }) => id === continueTrainingId) ? continueTrainingId : recommendedRoutineId;
-    if (!target) return;
+    const target = continueTrainingId && data.routines.some(({ id }) => id === continueTrainingId) ? continueTrainingId : "";
+    if (!target) {
+      assignedRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+      setHighlightRoutineId(data.routines[0]?.id ?? "");
+      return;
+    }
     const card = [...document.querySelectorAll<HTMLElement>("[data-routine-id]")].find((item) => item.dataset.routineId === target);
     card?.scrollIntoView({ behavior: "smooth", block: "center" });
     if (continueTrainingId) openTraining(continueTrainingId);
@@ -163,7 +185,7 @@ export function RoutineWorkspace({ data, api, refresh, memberId, initialTargetId
   }, [initialTargetId, memberId]);
 
   return <div className="routine-workspace">
-    <section className="admin-panel editor module-accent-routines">
+      <section ref={assignedRef} className="admin-panel editor module-accent-routines">
       <div className="desk-heading"><h2>{memberId ? "Mis rutinas" : "Rutinas asignadas"}</h2>
         {!memberId && <label className="routine-assigned-search"><span className="sr-only">Buscar socio</span><input type="search" value={assignedQuery} placeholder="Buscar socio"
           onChange={(event) => { setAssignedQuery(event.target.value); setAssignedPage(1); }} /></label>}
@@ -186,7 +208,7 @@ export function RoutineWorkspace({ data, api, refresh, memberId, initialTargetId
           try {
             const target = data.users.find(({ id }) => id === sharePin);
             if (!target) throw new Error("Seleccioná un socio de la lista.");
-            await api("routine", { userId: target.id, routineName: `${sharingRoutine.routineName} (copia)`, icon: sharingRoutine.icon,
+            await api("routine", { userId: target.id, editableBy: target.id, routineName: sharingRoutine.routineName, icon: sharingRoutine.icon,
               exercises: sharingRoutine.exercises.map((item) => ({ baseExerciseId: item.baseExerciseId, defaultVariantId: item.defaultVariantId,
                 targetSets: item.targetSets, restSeconds: item.restSeconds, setGoal: item.setGoal })) });
             setShareMessage(`Rutina asignada a ${target.name}.`); setSharePin(""); await refresh();
@@ -240,7 +262,7 @@ export function RoutineWorkspace({ data, api, refresh, memberId, initialTargetId
     </section>
     <RoutineHistory api={api} memberId={memberId} users={data.users} revision={workoutRevision} />
     {activeRoutine && <WorkoutRecordDialog key={activeRoutine.id} api={api} routine={activeRoutine} catalog={data.exercises}
-      cancelled={() => { cancelledJustNow.current = true; }}
+      cancelled={() => { cancelledJustNow.current = true; setOnlineTraining(null); setContinueTrainingId(""); }}
       close={() => {
         openTraining("");
         if (cancelledJustNow.current) {
@@ -252,7 +274,17 @@ export function RoutineWorkspace({ data, api, refresh, memberId, initialTargetId
           if (savedJustNow.current) { sessionStorage.removeItem(continueStorageKey(memberId)); setContinueTrainingId(""); savedJustNow.current = false; }
           else { sessionStorage.setItem(continueStorageKey(memberId), activeRoutine.id); setContinueTrainingId(activeRoutine.id); }
         } catch { /* Session continuity is optional when storage is unavailable. */ }
-      }} saved={() => { savedJustNow.current = true; setWorkoutRevision((value) => value + 1); }} />}
+      }} saved={() => { savedJustNow.current = true; setOnlineTraining(null); setContinueTrainingId(""); setWorkoutRevision((value) => value + 1); }} />}
+    {pendingTrainingId && onlineTraining && <DashboardDialog title="Entrenamiento abierto" close={() => setPendingTrainingId("")}>
+      <p>Ya tenés un registro de entrenamiento abierto. Debés reanudarlo o cancelarlo antes de comenzar otra rutina.</p>
+      <div className="dialog-actions">
+        <button className="button button-primary" type="button" onClick={() => { setPendingTrainingId(""); openTraining(onlineTraining.workout.routineId); }}>Reanudar entrenamiento</button>
+        <button className="button button-secondary" type="button" onClick={async () => {
+          try { await api("workout-cancel", { routineId: onlineTraining.workout.routineId }); setOnlineTraining(null); setContinueTrainingId(""); setPendingTrainingId(""); openTraining(pendingTrainingId); }
+          catch (reason) { setError(errorMessage(reason)); }
+        }}>Cancelar y registrar otro</button>
+      </div>
+    </DashboardDialog>}
     {preview && <RoutinePreview key={preview.id} data={data} api={api} suggestion={preview}
       options={suggestions?.filter(({ title }) => title === preview.title) ?? [preview]} memberId={memberId}
       close={() => setPreview(undefined)} refresh={saved} edit={(target, selected) => start({ suggestion: selected, target })}

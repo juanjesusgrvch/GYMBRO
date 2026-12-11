@@ -163,12 +163,12 @@ function MemberHome({ sessionId, uid, gymId, mode }: { sessionId: string; uid: s
           </div>
           <div className="hero-icon"><Dumbbell size={58} strokeWidth={1.25} aria-hidden /></div>
         </section>
-        <div className="tile member-dues"><CalendarDays size={21} aria-hidden /><div>
+        {showDuesToast && <div className="tile member-dues"><CalendarDays size={21} aria-hidden /><div>
           <strong>{data.membershipStatus === "expired" ? "Cuota vencida" : data.membershipStatus === "unregistered" ? "Sin cuota registrada" : "Cuota activa"}</strong>
           <span>{data.user.paymentExpiryDate
             ? `${data.membershipStatus === "expired" ? "Venció el" : "Próximo vencimiento"} ${formatDate(data.user.paymentExpiryDate)}`
             : "Consultá en Recepción"}</span>
-          {showDuesToast && data.user.paymentExpiryDate && <small className="member-dues-notice">{(() => {
+          {data.user.paymentExpiryDate && <small className="member-dues-notice">{(() => {
             const expiryDay = Date.parse(`${data.user.paymentExpiryDate}T00:00:00Z`);
             const today = Date.parse(`${data.today}T00:00:00Z`);
             const remaining = Math.round((expiryDay - today) / 86_400_000);
@@ -177,7 +177,7 @@ function MemberHome({ sessionId, uid, gymId, mode }: { sessionId: string; uid: s
             if (remaining === 0) return "Tu cuota vence hoy.";
             return `Tu cuota está vencida hace ${Math.abs(remaining)} ${Math.abs(remaining) === 1 ? "día" : "días"}.`;
           })()} <button type="button" className="member-dues-notice-close" aria-label="Ocultar aviso" onClick={() => setShowDuesToast(false)}>×</button></small>}
-        </div></div>
+        </div></div>}
         <nav className="admin-tabs" aria-label="Mi entrenamiento">
           <button type="button" aria-pressed={tab === "routines"} onClick={() => setTab("routines")}><ClipboardList size={19} /> Rutinas</button>
           <button type="button" aria-pressed={tab === "exercises"} onClick={() => setTab("exercises")}><Dumbbell size={19} /> Ejercicios</button>

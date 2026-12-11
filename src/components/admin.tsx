@@ -1,6 +1,6 @@
 "use client";
 
-import { Bell, ChartNoAxesColumnIncreasing, ClipboardList, Dumbbell, Eye, Plus, Printer, QrCode, UsersRound } from "lucide-react";
+import { Bell, ChartNoAxesColumnIncreasing, ClipboardList, Dumbbell, Plus, Printer, QrCode, UsersRound } from "lucide-react";
 import QRCode from "qrcode";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { type StaffRole } from "@/lib/access";
@@ -18,7 +18,6 @@ import { RoutineWorkspace } from "./routine-workspace";
 import { MembersPanel } from "./members-panel";
 import { StaffGym, useStaffApi } from "./staff-access";
 import { Metrics } from "./staff-metrics";
-import { DeveloperMemberPreview } from "./developer-member-preview";
 import { Loading, Notice, Shell, useSession } from "./shared";
 import { GradientButtonGroup } from "./ui/gradient-button-group";
 import { showPolishedToast } from "./ui/halo-toast";
@@ -36,29 +35,16 @@ export function AdminScreen() {
 
 function StaffPanel({ role, initialGym }: { role: StaffRole; initialGym: string }) {
   const [selectedGym, setSelectedGym] = useState<string>();
-  const [perspective, setPerspective] = useState<StaffRole | "member" | "gif">("dev");
   const [gymName, setGymName] = useState("");
-  const [perspectiveOpen, setPerspectiveOpen] = useState(false);
   const gymId = role === "dev" ? selectedGym : initialGym;
   const area = role === "dev" ? "Desarrollo" : role === "admin" ? "Administración" : "Moderación";
-  const developerTools = role === "dev" && Boolean(gymId);
-  const panelRole: StaffRole = role === "dev" && perspective !== "member" && perspective !== "gif" ? perspective : role;
-  return <Shell area={area} title={gymName || undefined} actions={developerTools ? <button className="button button-quiet perspective-trigger" type="button"
-    title="Cambiar perspectiva" aria-label="Cambiar perspectiva" onClick={() => setPerspectiveOpen(true)}><Eye size={18} aria-hidden /></button> : undefined}>
+  return <Shell area={area} title={gymName || undefined}>
     {role === "dev" && (gymId
       ? <button className="button button-secondary dev-back" type="button" onClick={() => setSelectedGym(undefined)}>Volver a gimnasios</button>
-      : <DevConsole openGym={(id, view = "dev") => { setSelectedGym(id); setPerspective(view); }} />)}
+      : <DevConsole openGym={(id) => setSelectedGym(id)} />)}
     {gymId && <StaffGym.Provider key={gymId} value={gymId}>
-      {developerTools && perspectiveOpen && <DashboardDialog title="Cambiar perspectiva" close={() => setPerspectiveOpen(false)} leading={<Eye size={20} aria-hidden />}>
-        <p className="muted">La sesión y los permisos de desarrollo se mantienen activos.</p>
-        <HaloSelectField label="Ver como" value={perspective} onChange={(value) => { setPerspective(value as StaffRole | "member" | "gif"); setPerspectiveOpen(false); }}
-          options={[{ value: "dev", label: "Desarrollo" }, { value: "admin", label: "Administrador" },
-            { value: "instructor", label: "Moderador" }, { value: "member", label: "Socio" },
-            { value: "gif", label: "Catálogo GIF" }]} />
-      </DashboardDialog>}
-      {developerTools && perspective === "member"
-        ? <DeveloperMemberPreview key={gymId} />
-        : <AdminPanel key={panelRole + ":" + perspective} role={panelRole} initialTab={perspective === "gif" ? "exercises" : undefined} onGymName={setGymName} />}
+      {/* El panel respeta siempre el rol real de la sesión. */}
+      <AdminPanel key={gymId} role={role} onGymName={setGymName} />
     </StaffGym.Provider>}
   </Shell>;
 }

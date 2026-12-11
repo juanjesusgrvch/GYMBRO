@@ -133,6 +133,14 @@ export async function archiveMember(gymId: string, uid: string) {
   return { id: uid };
 }
 
+export async function setMemberBan(gymId: string, uid: string, banned: boolean) {
+  const ref = gymCollection(gymId, "users").doc(uid);
+  const snapshot = await ref.get();
+  if (!snapshot.exists || snapshot.get("archived") === true) throw new RequestError(404, "Socio inexistente.");
+  await ref.update({ banned });
+  return { banned };
+}
+
 export async function home(uid: string, gymId = defaultGymId): Promise<HomeData> {
   const today = gymDate();
   const { name, age, birthYear, dateOfBirth, currentWeight = null, paymentExpiryDate = null, trainingPreferences, photoPath } = await member(uid, gymId);

@@ -158,7 +158,7 @@ async function accessibleMember(gymId: string, uid: string) {
 export async function dashboardMember(gymId: string, uid: string, page: number): Promise<MemberDetail> {
   const user = await accessibleMember(gymId, uid);
   const member = { id: uid, name: user.name, age: age(user), birthYear: user.birthYear, dateOfBirth: user.dateOfBirth,
-    gender: gender(user.gender), paymentExpiryDate: user.paymentExpiryDate ?? null, homeCode: user.homeCode,
+    gender: gender(user.gender), paymentExpiryDate: user.paymentExpiryDate ?? null, homeCode: user.homeCode, banned: user.banned === true,
     photoUrl: await memberPhotoUrl(user.photoPath) };
   const docs = await gymCollection(gymId, "routines").where("userId", "==", uid).get();
   const routines = docs.docs.map((doc) => doc.data() as Routine).sort((a, b) => a.routineName.localeCompare(b.routineName, "es"));
@@ -167,7 +167,7 @@ export async function dashboardMember(gymId: string, uid: string, page: number):
     gymCollection(gymId, "attendanceLogs").where("userId", "==", uid).orderBy("date", "desc").offset(offset).limit(pageSize + 1).get(),
     payments(gymId, (query) => query.where("userId", "==", uid).offset(offset).limit(pageSize + 1)),
   ]);
-  return { member, routines, canRevealPin: true, history: {
+  return { member, routines: user.banned === true ? [] : routines, canRevealPin: true, history: {
     visits: attendance.docs.slice(0, pageSize).flatMap((doc) => readDate(doc) ?? []),
     payments: paid.slice(0, pageSize),
     next: attendance.size > pageSize || paid.length > pageSize ? page + 1 : null,

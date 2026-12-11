@@ -30,6 +30,7 @@ export interface User extends UserIdentity {
   promotion?: string | null;
   paymentExpiryDate: DateOnly | null;
   trainingPreferences?: TrainingPreferences;
+  banned?: boolean;
 }
 
 export interface ExerciseVariant {
@@ -97,6 +98,7 @@ export interface Routine {
   id: string;
   userId: string;
   createdBy?: string;
+  editableBy?: string;
   routineName: string;
   icon?: RoutineIcon;
   exercises: RoutineExercise[];
@@ -319,7 +321,7 @@ export interface MemberRosterPage {
 }
 
 export interface MemberDetail {
-  member: Pick<User, "id" | "name" | "paymentExpiryDate"> & Partial<Pick<User, "age" | "dateOfBirth" | "birthYear" | "gender" | "homeCode" | "photoUrl">>;
+  member: Pick<User, "id" | "name" | "paymentExpiryDate"> & Partial<Pick<User, "age" | "dateOfBirth" | "birthYear" | "gender" | "homeCode" | "photoUrl" | "banned">>;
   routines: Routine[];
   canRevealPin: boolean;
   history?: { visits: string[]; payments: CollectionEntry[]; next: number | null };

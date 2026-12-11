@@ -7,8 +7,8 @@ import { RequestError } from "./errors";
 import { db, storageBucket } from "./firebase";
 import { gymCollection } from "./gyms";
 
-type Review = { name: string; mapsUrl: string; backgroundId: string | null };
-type ReviewInput = { name: string; mapsUrl: string; background?: string | null };
+type Review = { title: string; placeName: string; name?: string; mapsUrl: string; backgroundId: string | null };
+type ReviewInput = { title: string; placeName: string; mapsUrl: string; background?: string | null };
 
 function reviewRef(gymId: string) {
   return gymCollection(gymId, "reviewSettings").doc("public");
@@ -22,8 +22,11 @@ export async function publicReview(gymId: string) {
   const record = await reviewRef(gymId).get();
   const review = record.data() as Review | undefined;
   if (!review) return null;
+  const placeName = review.placeName ?? review.name ?? "";
   return {
-    name: review.name,
+    title: review.title ?? "¿Te gusta este Gym?",
+    placeName,
+    name: placeName,
     mapsUrl: review.mapsUrl,
     backgroundUrl: review.backgroundId ? `${reviewPath(gymId)}/fondo/${review.backgroundId}` : null,
   };
@@ -32,7 +35,7 @@ export async function publicReview(gymId: string) {
 export async function reviewSettings(gymId: string, gymName: string): Promise<ReviewSettings> {
   const review = await publicReview(gymId);
   return {
-    ...(review ?? { name: gymName, mapsUrl: "", backgroundUrl: null }),
+    ...(review ?? { title: "¿Te gusta este Gym?", placeName: gymName, name: gymName, mapsUrl: "", backgroundUrl: null }),
     pageUrl: new URL(reviewPath(gymId), hostedGymproOrigin).toString(),
   };
 }
@@ -42,12 +45,12 @@ export async function saveReviewMaps(gymId: string, gymName: string, mapsUrl: st
   await db().runTransaction(async (tx) => {
     const current = await tx.get(ref);
     if (current.exists) tx.update(ref, { mapsUrl });
-    else tx.create(ref, { name: gymName, mapsUrl, backgroundId: null } satisfies Review);
+    else tx.create(ref, { title: "¿Te gusta este Gym?", placeName: gymName, mapsUrl, backgroundId: null } satisfies Review);
   });
   return reviewSettings(gymId, gymName);
 }
 
-export async function saveReview(gymId: string, { name, mapsUrl, background }: ReviewInput) {
+export async function saveReview(gymId: string, { title, placeName, mapsUrl, background }: ReviewInput) {
   const ref = reviewRef(gymId);
   const newId = typeof background === "string" ? randomUUID() : null;
   if (newId && typeof background === "string") {
@@ -64,7 +67,7 @@ export async function saveReview(gymId: string, { name, mapsUrl, background }: R
       const record = await tx.get(ref);
       const previous = (record.get("backgroundId") as string | undefined) ?? null;
       const backgroundId = background === undefined ? previous : newId;
-      tx.set(ref, { name, mapsUrl, backgroundId } satisfies Review);
+      tx.set(ref, { title, placeName, mapsUrl, backgroundId } satisfies Review);
       return previous;
     });
   } catch (error) {

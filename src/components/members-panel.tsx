@@ -297,6 +297,10 @@ function MemberDialog({ row, role, data, refresh, close, onDeleted, onAssignRout
       </form>}
       {role !== "instructor" && <>
         <div className="staff-key-actions">
+          <button className="button button-secondary" type="button" disabled={Boolean(action)} onClick={() => void run("ban", async () => {
+            await api("member-ban", { uid: row.id, banned: !detail.member.banned });
+            await reload();
+          })}>{detail.member.banned ? "Desbanear socio" : "Banear socio"}</button>
           <button className="button button-secondary" type="button" aria-expanded={profileOpen}
             onClick={() => setProfileOpen(!profileOpen)}>Editar datos del socio</button>
           <button className="button button-quiet" type="button" disabled={Boolean(action)} onClick={() => {
@@ -307,12 +311,13 @@ function MemberDialog({ row, role, data, refresh, close, onDeleted, onAssignRout
             });
           }}>Eliminar socio</button>
         </div>
+        {detail.member.banned && <Notice kind="warning">Socio baneado: no puede consultar rutinas ni ejercicios.</Notice>}
         {profileOpen && <form className="editor" onSubmit={changeProfile}>
           <MemberFields name={detail.member.name} dateOfBirth={detail.member.dateOfBirth} gender={detail.member.gender} />
           <button className="button button-secondary" type="submit" disabled={Boolean(action)}>Guardar datos</button>
         </form>}
       </>}
-      {routines && <MemberModuleSection title="Rutinas asignadas">
+      {routines && !detail.member.banned && <MemberModuleSection title="Rutinas asignadas">
         {!detail.routines.length && <p className="muted">Este socio todavía no tiene rutinas.</p>}
         <ul className="roster-list">{detail.routines.map((routine) => <li key={routine.id}>
           <strong>{routine.routineName}</strong>

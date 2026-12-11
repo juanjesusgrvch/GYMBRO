@@ -5,6 +5,8 @@ export const maxReviewBackgroundBytes = 900 * 1024;
 export const maxReviewBackgroundBase64 = Math.ceil(maxReviewBackgroundBytes / 3) * 4;
 
 export interface ReviewSettings {
+  title: string;
+  placeName: string;
   name: string;
   mapsUrl: string;
   backgroundUrl: string | null;

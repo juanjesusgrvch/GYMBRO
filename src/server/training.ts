@@ -47,7 +47,7 @@ export async function startWorkout(uid: string, routineId: string, gymId = defau
       series: [], finished: false, routineSnapshot: routine,
     };
     tx.create(fresh, next);
-    tx.set(active, { workoutId: fresh.id, editorUid: actorUid });
+    tx.set(active, { workoutId: fresh.id, editorUid: actorUid, userId: uid, routineId });
     return next;
   });
 
@@ -82,6 +82,17 @@ export async function resumeWorkout(uid: string, routineId: string, gymId: strin
   if (!active.exists) return null;
   const data = await workoutRecord(uid, active.get("workoutId"), gymId);
   return data.workout.finished ? null : data;
+}
+
+export async function resumeAnyWorkout(uid: string, gymId: string) {
+  const snapshot = await gymCollection(gymId, "activeWorkouts").where("userId", "==", uid).limit(10).get();
+  for (const doc of snapshot.docs) {
+    const workoutId = doc.get("workoutId") as string | undefined;
+    if (!workoutId) continue;
+    const data = await workoutRecord(uid, workoutId, gymId).catch(() => null);
+    if (data && !data.workout.finished) return data;
+  }
+  return null;
 }
 
 export async function cancelWorkout(uid: string, routineId: string, gymId: string) {
