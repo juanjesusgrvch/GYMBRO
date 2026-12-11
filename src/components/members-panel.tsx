@@ -15,6 +15,7 @@ import { Loading, Notice } from "./shared";
 import { useStaffApi } from "./staff-access";
 import { Filter } from "lucide-react";
 import { HaloTabs, HaloTabsList, HaloTabsTrigger } from "./ui/halo-tabs";
+import { AnalyticsLineChart } from "./ui/analytics-chart";
 
 function expiryLabel(expiry: MemberRosterRow["paymentExpiryDate"], today: AdminData["today"]) {
   if (!expiry) return "Cuota pendiente";
@@ -28,7 +29,7 @@ function expiryProgress(expiry: MemberRosterRow["paymentExpiryDate"], today: Adm
   const remaining = Math.ceil((Date.parse(`${expiry}T12:00:00Z`) - Date.parse(`${today}T12:00:00Z`)) / 86_400_000);
   return `${Math.max(8, Math.min(100, (remaining / 30) * 100))}%`;
 }
-type MemberHistoryResult = { rows: { id: string; date: string | null; plan?: string | null; amountCents?: number | null }[]; page: number; next: boolean };
+type MemberHistoryResult = { rows: { id: string; date: string | null; plan?: string | null; amountCents?: number | null }[]; page: number; next: boolean; weekly?: Record<number, number> };
 
 export function MembersPanel({ role, data, refresh, onEnrollmentChanged, onAssignRoutine }: {
   role: StaffRole; data: AdminData; refresh: () => Promise<void>; onEnrollmentChanged: () => void; onAssignRoutine: (uid: string) => void;
@@ -359,6 +360,10 @@ function MemberDialog({ row, role, data, refresh, close, onDeleted, onAssignRout
       {historyFilterOpen && <div className="member-history-filters"><label>Desde<input type="date" value={historyFrom} onChange={(event) => { setHistoryFrom(event.target.value); setHistoryPage(0); }} /></label>
         <label>Hasta<input type="date" value={historyTo} onChange={(event) => { setHistoryTo(event.target.value); setHistoryPage(0); }} /></label>
         <button className="button button-quiet" type="button" onClick={() => { setHistoryFrom(""); setHistoryTo(""); setHistoryPage(0); }}>Limpiar</button></div>}
+      {historyTab === "attendance" && historyResult?.weekly && <section className="member-attendance-chart" aria-label="Asistencias por día de la semana">
+        <h3>Asistencias por día</h3>
+        <AnalyticsLineChart valueLabel="asistencias" data={[1, 2, 3, 4, 5, 6, 0].map((day, index) => ({ date: String(day), label: ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"][index], value: historyResult.weekly?.[day] ?? 0 }))} height={220} />
+      </section>}
       {historyError && <Notice>{historyError}</Notice>}
       {historyLoading ? <Loading /> : <ul className="roster-list">{(historyResult?.rows ?? []).map((entry) => <li key={entry.id}>
         {entry.date ? localDate.format(new Date(entry.date)) : "Fecha de pago sin registrar"}

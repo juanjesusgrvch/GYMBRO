@@ -184,7 +184,12 @@ export async function dashboardMemberHistory(gymId: string, uid: string, kind: "
   const result = await query.orderBy("date", "desc").offset(page * pageSize).limit(pageSize + 1).get();
   const docs = result.docs.slice(0, pageSize);
   return kind === "attendance"
-    ? { rows: docs.flatMap((doc) => readDate(doc) ? [{ id: doc.id, date: readDate(doc)! }] : []), page, next: result.size > pageSize }
+    ? { rows: docs.flatMap((doc) => readDate(doc) ? [{ id: doc.id, date: readDate(doc)! }] : []), page, next: result.size > pageSize,
+        weekly: (await collection.where("userId", "==", uid).get()).docs.reduce((counts, doc) => {
+          const value = (doc.get("date") as Timestamp | undefined)?.toDate();
+          if (value) counts[value.getDay()] = (counts[value.getDay()] ?? 0) + 1;
+          return counts;
+        }, {} as Record<number, number>) }
     : { rows: docs.map(payment), page, next: result.size > pageSize };
 }
 
