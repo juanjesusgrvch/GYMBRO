@@ -159,6 +159,7 @@ export interface WorkoutLog<DateValue = string> {
   series: RecordedSet[];
   finished: boolean;
   revision?: number;
+  updatedAt?: DateValue;
 }
 
 export interface WorkoutRecordRow {
@@ -205,6 +206,7 @@ export interface TrainingData {
   routine: Routine;
   exercises: CatalogExercise[];
   workout: WorkoutLog;
+  live?: { alreadyActive: boolean; ownerUid: string; ownerRole: string; canEdit: boolean };
 }
 
 export interface Gym {

@@ -77,7 +77,7 @@ export function PlanFields({ plans, initialPlanId, initialAmount, enrollment = f
   const [selected, setSelected] = useState(first);
   const chosen = plans.find(({ id }) => id === selected);
   return <div className={enrollment ? "enrollment-two-column" : "editor-grid"}>
-    <HaloSelectField label="Plan" name="planId" value={selected} required onChange={setSelected}
+    <HaloSelectField label="Plan" name="planId" value={selected} selectedLabel={chosen ? `${chosen.name} · ${chosen.days} días` : undefined} required onChange={setSelected}
       options={plans.map(({ id, name, days }) => ({ value: id, label: `${name} · ${days} días` }))} />
     <label>Importe cobrado ($)<input key={selected} name="amount" inputMode="decimal" required maxLength={12}
       defaultValue={selected === first && initialAmount !== undefined ? initialAmount

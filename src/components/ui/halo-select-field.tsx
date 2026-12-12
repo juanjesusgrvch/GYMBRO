@@ -5,9 +5,9 @@ import { HaloSelect, HaloSelectContent, HaloSelectItem, HaloSelectTrigger, HaloS
 
 export interface HaloSelectOption { value: string; label: string; disabled?: boolean }
 
-export function HaloSelectField({ label, value, defaultValue = "", options, onChange, placeholder = "Seleccionar", allLabel, disabled, name, required }: {
+export function HaloSelectField({ label, value, defaultValue = "", options, onChange, placeholder = "Seleccionar", allLabel, disabled, name, required, selectedLabel }: {
   label?: string; value?: string; defaultValue?: string; options: HaloSelectOption[]; onChange?: (value: string) => void;
-  placeholder?: string; allLabel?: string; disabled?: boolean; name?: string; required?: boolean;
+  placeholder?: string; allLabel?: string; disabled?: boolean; name?: string; required?: boolean; selectedLabel?: string;
 }) {
   const id = useId();
   const fieldRef = useRef<HTMLDivElement>(null);
@@ -28,7 +28,7 @@ export function HaloSelectField({ label, value, defaultValue = "", options, onCh
         if (value === undefined) setUncontrolled(selection);
         onChange?.(selection);
       }}>
-      <HaloSelectTrigger className="gym-halo-select-trigger w-full"><HaloSelectValue placeholder={emptyLabel} /></HaloSelectTrigger>
+      <HaloSelectTrigger className="gym-halo-select-trigger w-full"><HaloSelectValue placeholder={emptyLabel}>{selectedLabel}</HaloSelectValue></HaloSelectTrigger>
       <HaloSelectContent className="gym-halo-select-content" portalContainer={portalContainer}>
         {allLabel && !usesAllOption && <HaloSelectItem value="__all__" label={allLabel}>{allLabel}</HaloSelectItem>}
         {options.map((option, index) => <HaloSelectItem key={option.value} value={option.value} label={option.label} disabled={option.disabled} index={index}>

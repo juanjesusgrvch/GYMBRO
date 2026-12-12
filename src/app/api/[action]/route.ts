@@ -22,7 +22,7 @@ import { homeToken } from "@/server/home-access";
 import type { DateOnly } from "@/lib/models";
 import { isGoogleMapsUrl, maxReviewBackgroundBase64, prototypeRedirect } from "@/lib/reviews";
 import { reviewSettings, saveReview, saveReviewMaps } from "@/server/reviews";
-import { cancelWorkout, finishWorkout, getProgress, resumeAnyWorkout, resumeWorkout, saveSeries, saveWorkoutRecord, startWorkout, workoutExerciseIds, workoutHistory, workoutRecord } from "@/server/training";
+import { cancelWorkout, finishWorkout, getProgress, resumeAnyWorkout, resumeWorkout, saveSeries, saveWorkoutRecord, startWorkout, watchActiveWorkout, workoutExerciseIds, workoutHistory, workoutRecord } from "@/server/training";
 import { saveMemberPhoto, MAX_MEMBER_PHOTO_BYTES } from "@/server/member-photo";
 import { exerciseFavorites, setExerciseFavorite } from "@/server/exercise-favorites";
 
@@ -71,6 +71,7 @@ const exerciseInput = z.object({
   id: id.optional(), name: shortText, muscleGroup: shortText,
   scope: z.enum(["gym", "global"]).optional(),
   techniqueRecommendation: z.string().trim().max(2000).default(""),
+  categories: z.array(shortText).max(20).default([]),
   videoUrl: z.string().max(2048).url().refine((value) => value.startsWith("https://")).nullable().optional(),
   iconUrl: z.string().max(2048).url().refine((value) => value.startsWith("https://")).nullable().optional(),
   variants: z.array(z.union([shortText.transform((variantName) => ({ variantName })),
@@ -221,12 +222,12 @@ async function handle(request: NextRequest, action: string, input: unknown) {
       case "staff-workout-active": {
         const { uid, routineId } = z.object({ uid: id, routineId: id }).parse(input);
         await member(uid, gymId);
-        return resumeWorkout(uid, routineId, gymId);
+        return (await resumeWorkout(uid, routineId, gymId, user.uid)) ?? resumeAnyWorkout(uid, gymId, user.uid);
       }
       case "staff-workout-start": {
         const { uid, routineId } = z.object({ uid: id, routineId: id }).parse(input);
         await member(uid, gymId);
-        return startWorkout(uid, routineId, gymId, user.uid);
+        return startWorkout(uid, routineId, gymId, user.uid, role === "dev" ? "developer" : role);
       }
       case "staff-workout-history": {
         const body = workoutHistoryInput.extend({ uid: id }).parse(input);
@@ -460,6 +461,36 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 }
 
 export async function GET(request: NextRequest, { params }: { params: Promise<{ action: string }> }) {
-  await params;
+  const { action } = await params;
+  if (action === "workout-live-stream") {
+    try {
+      const user = await identity(request);
+      const role = user.firebase.sign_in_provider === "password" ? staffRole(user) : null;
+      if (!role || !["instructor", "admin", "dev"].includes(role)) throw new RequestError(403, "Acceso exclusivo del equipo del gimnasio.");
+      const uid = id.parse(request.nextUrl.searchParams.get("uid"));
+      const association = gymIdInput.safeParse(user.gymId ?? (role === "dev" ? defaultGymId : undefined));
+      if (!association.success) throw new RequestError(403, "Esta cuenta no tiene un gimnasio asignado.");
+      const selected = request.headers.get("x-gym-id");
+      if (role !== "dev" && selected && selected !== association.data) throw new RequestError(403, "No tenÃ©s acceso a ese gimnasio.");
+      const gymId = role === "dev" && selected ? gymIdInput.parse(selected) : association.data;
+      await requireGym(gymId);
+      await member(uid, gymId);
+      const encoder = new TextEncoder();
+      let unsubscribe = () => {};
+      const stream = new ReadableStream({
+        async start(controller) {
+          const send = (data: unknown) => controller.enqueue(encoder.encode(`data: ${JSON.stringify(data)}\n\n`));
+          try { unsubscribe = await watchActiveWorkout(uid, gymId, send, (error) => controller.error(error)); }
+          catch (error) { controller.error(error); }
+          request.signal.addEventListener("abort", () => { unsubscribe(); controller.close(); }, { once: true });
+        },
+        cancel() { unsubscribe(); },
+      });
+      return new NextResponse(stream, { headers: { "Content-Type": "text/event-stream", "Cache-Control": "no-cache, no-store", Connection: "keep-alive" } });
+    } catch (error) {
+      if (error instanceof RequestError) return NextResponse.json({ message: error.message }, { status: error.status });
+      return NextResponse.json({ message: "Hubo un problema de conexiÃ³n. VolvÃ© a intentar." }, { status: 500 });
+    }
+  }
   return NextResponse.json({ message: "Método GET no implementado para esta ruta." }, { status: 404 });
 }

@@ -166,7 +166,7 @@ function PlansDialog({ close }: { close: () => void }) {
     {error && <Notice>{error}</Notice>}
     {notice && <Notice kind="success">{notice}</Notice>}
     {plans ? <>
-      <HaloSelectField label="Plan" value={selected || "__new__"} disabled={busy} onChange={(value) => {
+      <HaloSelectField label="Plan" value={selected || "__new__"} selectedLabel={selected ? (plan ? `${plan.name} · ${plan.days} días${plan.priceCents === null ? "" : ` · ${money.format(plan.priceCents / 100)}`}` : undefined) : "Nuevo plan"} disabled={busy} onChange={(value) => {
         setSelected(value === "__new__" ? "" : value); setNotice("");
       }} options={[{ value: "__new__", label: "Nuevo plan" }, ...plans.map(({ id, name, days, priceCents }) => ({ value: id,
         label: `${name} · ${days} días${priceCents === null ? "" : ` · ${money.format(priceCents / 100)}`}` }))]} />

@@ -1,11 +1,12 @@
 "use client";
 
-import { Bell, ChartNoAxesColumnIncreasing, ClipboardList, Dumbbell, Plus, Printer, QrCode, UsersRound } from "lucide-react";
+import { Bell, ChartNoAxesColumnIncreasing, ClipboardList, Dumbbell, Pencil, Plus, Printer, QrCode, UsersRound } from "lucide-react";
 import QRCode from "qrcode";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { type StaffRole } from "@/lib/access";
 import { errorMessage } from "@/lib/api";
 import { ExerciseCatalogPanel } from "./exercise-catalog-panel";
+import { ExerciseGeneralEditor } from "./exercise-general-editor";
 import { ExerciseMediaPicker } from "./exercise-media-picker";
 import { ExerciseMediaImage } from "./exercise-media-image";
 import { DashboardDialog } from "./dashboard-fields";
@@ -110,14 +111,12 @@ function AdminPanel({ role, initialTab, onGymName }: { role: StaffRole; initialT
 
 function Exercises({ role, data, refresh }: { role: StaffRole; data: AdminData; refresh: () => Promise<void> }) {
   const api = useStaffApi();
-  const [creating, setCreating] = useState(false);
+  const [generalEditor, setGeneralEditor] = useState(false);
+  if (generalEditor) return <ExerciseGeneralEditor api={api} exercises={data.exercises} role={role} refresh={refresh} back={() => setGeneralEditor(false)} />;
   return <>
     <ExerciseCatalogPanel api={api} exercises={data.exercises} users={data.users}
-      actions={<button className="button button-primary" type="button" onClick={() => setCreating(true)}><Plus size={18} /> Nuevo ejercicio</button>}
+      actions={<button className="button button-primary" type="button" onClick={() => setGeneralEditor(true)}>Editor general de ejercicios</button>}
       edit={(exercise) => <ExerciseEditOptions role={role} exercise={exercise} refresh={refresh} />} />
-    {creating && <DashboardDialog title="Nuevo ejercicio" close={() => setCreating(false)}>
-      <ExerciseEditOptions role={role} refresh={refresh} onSaved={() => setCreating(false)} />
-    </DashboardDialog>}
   </>;
 }
 
@@ -151,10 +150,10 @@ function ExerciseEditOptions({ role, exercise, refresh, onSaved }: {
     if (next === "global" && exercise) await loadGlobalCatalog();
   }
 
-  if (!editing) return <button className="button button-secondary" type="button" onClick={() => {
+  if (!editing) return <button className="button button-secondary exercise-edit-trigger" type="button" aria-label="Editar ejercicio" title="Editar ejercicio" onClick={() => {
     setEditing(true);
     if (defaultGlobal) void loadGlobalCatalog();
-  }}>Editar ejercicio</button>;
+  }}><Pencil size={17} aria-hidden /></button>;
   return <div className="editor">
     {role === "dev" && <HaloSelectField label="Guardar cambios en" value={scope} onChange={(value) => void pick(value === "global" ? "global" : "gym")}
       options={[{ value: "gym", label: "Este gimnasio" }, { value: "global", label: "Catálogo general" }]} />}

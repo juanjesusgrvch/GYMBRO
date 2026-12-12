@@ -23,5 +23,6 @@
 ## Seguridad y repositorio
 - Nunca incluir secretos, credenciales, claves privadas, tokens, archivos de cuentas de servicio, backups de Firestore ni datos de socios en el código o en commits.
 - Antes de un commit o push, revisar los archivos preparados. Guardar secretos de producción en el gestor de secretos del entorno de despliegue.
+- Leer siempre `GYMPRO\cambios.md` antes de cada iteración para modificar y revisar prioridades. verificar si la petición fue solucionada anteriormente, descartar y borrar automaticamente. 
 - Consultar `.codex/skills/security_secrets.md` al trabajar con permisos, roles o secretos.
 - Consultar `.codex/skills/attendance_access.md` antes de cambiar acceso o asistencia.

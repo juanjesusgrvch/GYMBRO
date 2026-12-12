@@ -2,7 +2,7 @@
 
 import { Dumbbell, Minus, Plus, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { errorMessage, type api as request } from "@/lib/api";
+import { errorMessage, openWorkoutLiveStream, type api as request } from "@/lib/api";
 import { variantLabel } from "@/lib/exercise-search";
 import type { CatalogExercise, RecordedSet, Routine, RoutineExercise, TrainingData, WorkoutLog, WorkoutSet } from "@/lib/models";
 import { seriesUnit } from "@/lib/routine-options";
@@ -66,14 +66,28 @@ export function WorkoutRecordDialog({ api, routine, catalog, record, staffUid, c
     return () => { active = false; clearInterval(timer); };
   }, [api, data?.workout.finished, editing, record, routineId, staffUid]);
 
+  useEffect(() => {
+    if (!staffUid || !data || data.workout.finished) return;
+    let active = true;
+    let stop = () => {};
+    void openWorkoutLiveStream(staffUid, (next) => {
+      if (active) setData(next as TrainingData);
+    }, () => {}).then((cleanup) => {
+      if (active) stop = cleanup;
+      else cleanup();
+    }).catch(() => {});
+    return () => { active = false; stop(); };
+  }, [data?.workout.finished, data?.workout.id, staffUid]);
+
   async function start() {
     if (pending.current) return;
     pending.current = true;
     setBusy(true);
     setError("");
     try {
-      setData(await api<TrainingData>(staffUid ? "staff-workout-start" : "start", { routineId, uid: staffUid }));
-      setEditing(true);
+      const started = await api<TrainingData>(staffUid ? "staff-workout-start" : "start", { routineId, uid: staffUid });
+      setData(started);
+      setEditing(!staffUid && !started.workout.finished);
     } catch (reason) {
       if (staffUid && (reason as { status?: number })?.status === 409) {
         const live = await api<TrainingData | null>("staff-workout-active", { routineId, uid: staffUid }).catch(() => null);
@@ -107,6 +121,9 @@ export function WorkoutRecordDialog({ api, routine, catalog, record, staffUid, c
     close={() => { if (!busy) close(); }}>
     {loading && <Loading />}
     {error && <Notice>{error}</Notice>}
+    {staffUid && data?.live?.alreadyActive && !data.live.canEdit && <div className="workout-live-banner" role="status">
+      <strong>En vivo · solo lectura</strong><span>El socio está entrenando «{data.routine.routineName}» desde otra sesión. Los cambios se actualizan automáticamente.</span>
+    </div>}
     {error && !data && <button className="button button-secondary" type="button" onClick={() => {
       setError(""); setLoading(true); setAttempt(attempt + 1);
     }}>Reintentar</button>}

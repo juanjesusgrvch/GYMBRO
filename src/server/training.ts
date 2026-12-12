@@ -16,22 +16,33 @@ import type { WorkoutHistoryPage } from "@/lib/models";
 
 type StoredWorkout = WorkoutLog<Timestamp> & { routineSnapshot: Routine; lastSaveKey?: string };
 type SeriesInput = RecordedSet & { workoutId: string; index: number };
+type LiveMeta = { alreadyActive: boolean; ownerUid: string; ownerRole: string; canEdit: boolean };
 
-function serializeWorkout({ date, routineSnapshot: _, lastSaveKey: _key, ...workout }: StoredWorkout): WorkoutLog {
-  return { ...workout, date: date.toDate().toISOString() };
+function serializeWorkout({ date, updatedAt, routineSnapshot: _, lastSaveKey: _key, ...workout }: StoredWorkout): WorkoutLog {
+  return { ...workout, date: date.toDate().toISOString(), ...(updatedAt ? { updatedAt: updatedAt.toDate().toISOString() } : {}) };
 }
 
 function activeWorkout(uid: string, routineId: string, gymId: string) {
   return gymCollection(gymId, "activeWorkouts").doc(`${uid}_${routineId}`);
 }
 
-export async function startWorkout(uid: string, routineId: string, gymId = defaultGymId, actorUid = uid): Promise<TrainingData> {
+export async function startWorkout(uid: string, routineId: string, gymId = defaultGymId, actorUid = uid, actorRole = actorUid === uid ? "member" : "instructor"): Promise<TrainingData> {
   const store = db();
   const active = activeWorkout(uid, routineId, gymId);
   const routineRef = gymCollection(gymId, "routines").doc(routineId);
   const workouts = gymCollection(gymId, "workoutLogs");
   const fresh = workouts.doc();
   const workout = await store.runTransaction(async (tx) => {
+    const existingActives = await tx.get(gymCollection(gymId, "activeWorkouts").where("userId", "==", uid).limit(10));
+    for (const existingActive of existingActives.docs) {
+      const existingId = existingActive.get("workoutId") as string | undefined;
+      if (!existingId) continue;
+      const existing = (await tx.get(workouts.doc(existingId))).data() as StoredWorkout | undefined;
+      if (!existing || existing.finished || existing.userId !== uid) continue;
+      const ownerUid = (existingActive.get("ownerUid") ?? existingActive.get("editorUid") ?? uid) as string;
+      const ownerRole = (existingActive.get("ownerRole") ?? (ownerUid === uid ? "member" : "instructor")) as string;
+      return Object.assign(existing, { __live: { alreadyActive: true, ownerUid, ownerRole, canEdit: ownerUid === actorUid } satisfies LiveMeta });
+    }
     const [routineDoc, activeDoc] = await tx.getAll(routineRef, active);
     const routine = routineDoc.data() as Routine | undefined;
     if (!routine || routine.userId !== uid) throw new RequestError(404, "Rutina inexistente.");
@@ -44,17 +55,17 @@ export async function startWorkout(uid: string, routineId: string, gymId = defau
     }
     const next: StoredWorkout = {
       id: fresh.id, userId: uid, routineId, date: Timestamp.now(), exercises: [],
-      series: [], finished: false, routineSnapshot: routine,
+      series: [], finished: false, revision: 0, routineSnapshot: routine,
     };
     tx.create(fresh, next);
-    tx.set(active, { workoutId: fresh.id, editorUid: actorUid, userId: uid, routineId });
+    tx.set(active, { workoutId: fresh.id, ownerUid: actorUid, ownerRole: actorRole, editorUid: actorUid, userId: uid, routineId });
     return next;
   });
 
-  return trainingData(workout, gymId);
+  return trainingData(workout, gymId, (workout as StoredWorkout & { __live?: LiveMeta }).__live);
 }
 
-async function trainingData(workout: StoredWorkout, gymId: string): Promise<TrainingData> {
+async function trainingData(workout: StoredWorkout, gymId: string, live?: LiveMeta): Promise<TrainingData> {
   const assigned = workout.routineSnapshot.exercises;
   const unique = [...new Map(assigned.map((item) => [item.baseExerciseId, item])).values()];
   const refs = unique.flatMap(({ baseExerciseId }) => exerciseRefs(baseExerciseId, gymId));
@@ -67,7 +78,7 @@ async function trainingData(workout: StoredWorkout, gymId: string): Promise<Trai
     const known = new Set(details.variants.map(({ variantId }) => variantId));
     return { ...details, variants: [...details.variants, ...(item.exerciseSnapshot?.variants.filter(({ variantId }) => !known.has(variantId)) ?? [])] };
   });
-  return { routine: workout.routineSnapshot, exercises, workout: serializeWorkout(workout) };
+  return { routine: workout.routineSnapshot, exercises, workout: serializeWorkout(workout), ...(live ? { live } : {}) };
 }
 
 export async function workoutRecord(uid: string, workoutId: string, gymId: string) {
@@ -77,20 +88,29 @@ export async function workoutRecord(uid: string, workoutId: string, gymId: strin
   return trainingData(workout, gymId);
 }
 
-export async function resumeWorkout(uid: string, routineId: string, gymId: string) {
+export async function resumeWorkout(uid: string, routineId: string, gymId: string, actorUid = uid) {
   const active = await activeWorkout(uid, routineId, gymId).get();
   if (!active.exists) return null;
   const data = await workoutRecord(uid, active.get("workoutId"), gymId);
-  return data.workout.finished ? null : data;
+  if (data.workout.finished) return null;
+  const ownerUid = (active.get("ownerUid") ?? active.get("editorUid") ?? uid) as string;
+  return trainingData(data.workout as unknown as StoredWorkout, gymId, {
+    alreadyActive: true, ownerUid, ownerRole: (active.get("ownerRole") ?? "member") as string, canEdit: ownerUid === actorUid,
+  });
 }
 
-export async function resumeAnyWorkout(uid: string, gymId: string) {
+export async function resumeAnyWorkout(uid: string, gymId: string, actorUid = uid) {
   const snapshot = await gymCollection(gymId, "activeWorkouts").where("userId", "==", uid).limit(10).get();
   for (const doc of snapshot.docs) {
     const workoutId = doc.get("workoutId") as string | undefined;
     if (!workoutId) continue;
     const data = await workoutRecord(uid, workoutId, gymId).catch(() => null);
-    if (data && !data.workout.finished) return data;
+    if (data && !data.workout.finished) {
+      const ownerUid = (doc.get("ownerUid") ?? doc.get("editorUid") ?? uid) as string;
+      return trainingData(data.workout as unknown as StoredWorkout, gymId, {
+        alreadyActive: true, ownerUid, ownerRole: (doc.get("ownerRole") ?? "member") as string, canEdit: ownerUid === actorUid,
+      });
+    }
   }
   return null;
 }
@@ -239,8 +259,9 @@ export async function saveSeries(uid: string, input: SeriesInput, gymId = defaul
     const workout = log.data() as StoredWorkout | undefined;
     if (!workout || workout.userId !== uid) throw new RequestError(404, "Entrenamiento inexistente.");
     const activeDoc = await tx.get(activeWorkout(uid, workout.routineId, gymId));
-    if (!activeDoc.exists || activeDoc.get("workoutId") !== workoutId || (activeDoc.get("editorUid") ?? uid) !== uid) {
-      throw new RequestError(409, "Otra persona tiene abierto este entrenamiento.");
+    const ownerUid = (activeDoc.get("ownerUid") ?? activeDoc.get("editorUid") ?? uid) as string;
+    if (!activeDoc.exists || activeDoc.get("workoutId") !== workoutId || ownerUid !== uid) {
+      throw new RequestError(409, "Esta sesiÃ³n estÃ¡ siendo registrada por otra persona. EstÃ¡s en modo observaciÃ³n.");
     }
 
     const candidates = workout.routineSnapshot.exercises.filter((item) => item.baseExerciseId === exerciseId);
@@ -265,7 +286,9 @@ export async function saveSeries(uid: string, input: SeriesInput, gymId = defaul
     else workout.exercises.push({ exerciseId, variantId, ...slot, variantNameSnapshot: variantLabel(variant), sets: [set] });
     workout.series.push({ exerciseId, variantId, ...slot, ...set });
     workout.revision = (workout.revision ?? 0) + 1;
-    tx.update(workoutRef, { exercises: workout.exercises, series: workout.series, revision: workout.revision });
+    const updatedAt = Timestamp.now();
+    workout.updatedAt = updatedAt;
+    tx.update(workoutRef, { exercises: workout.exercises, series: workout.series, revision: workout.revision, updatedAt });
     tx.set(progress, {
       last: set, record: nextRecord(summary.get("record") ?? null, set), updatedAt: FieldValue.serverTimestamp(),
     });
@@ -283,9 +306,23 @@ export async function finishWorkout(uid: string, workoutId: string, gymId = defa
     if (log.finished) return;
     const active = activeWorkout(uid, log.routineId, gymId);
     const activeDoc = await tx.get(active);
-    if (activeDoc.exists && activeDoc.get("editorUid") !== actorUid) throw new RequestError(409, "Otra persona tiene abierto este entrenamiento.");
+    const ownerUid = (activeDoc.get("ownerUid") ?? activeDoc.get("editorUid") ?? uid) as string;
+    if (activeDoc.exists && ownerUid !== actorUid) throw new RequestError(409, "Esta sesiÃ³n estÃ¡ siendo registrada por otra persona. EstÃ¡s en modo observaciÃ³n.");
     if (activeDoc.get("workoutId") === workoutId) tx.delete(active);
     tx.update(ref, { finished: true });
   });
   return { finished: true };
+}
+
+export async function watchActiveWorkout(uid: string, gymId: string, onData: (data: TrainingData) => void, onError: (error: Error) => void) {
+  const activeDocs = await gymCollection(gymId, "activeWorkouts").where("userId", "==", uid).limit(10).get();
+  const activeDoc = activeDocs.docs[0];
+  const workoutId = activeDoc?.get("workoutId") as string | undefined;
+  if (!activeDoc || !workoutId) return () => {};
+  const ownerUid = (activeDoc.get("ownerUid") ?? activeDoc.get("editorUid") ?? uid) as string;
+  const ownerRole = (activeDoc.get("ownerRole") ?? "member") as string;
+  return gymCollection(gymId, "workoutLogs").doc(workoutId).onSnapshot((snapshot) => {
+    const workout = snapshot.data() as StoredWorkout | undefined;
+    if (workout) void trainingData(workout, gymId, { alreadyActive: true, ownerUid, ownerRole, canEdit: false }).then(onData).catch(onError);
+  }, (error) => onError(error));
 }

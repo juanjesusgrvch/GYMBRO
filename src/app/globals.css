@@ -385,6 +385,22 @@ a.tile:hover, .routine-link:hover { border-color: #687046; background: var(--sur
 .admin-panel details > summary + * { margin-top: .75rem; }
 .desk-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .7rem; }
 .desk-heading h2, .admin-panel h2 { margin-bottom: 0; }
+
+.exercise-general-editor { min-height: 34rem; }
+.exercise-general-editor .desk-heading > div { display: grid; gap: .55rem; }
+.exercise-general-picker { display: grid; gap: 1rem; max-width: 60rem; }
+.exercise-general-results { display: grid; gap: .55rem; list-style: none; padding: 0; margin: 0; }
+.exercise-general-results .exercise-catalog-row { width: 100%; justify-content: flex-start; gap: .8rem; text-align: left; }
+.exercise-general-results .exercise-catalog-row img { width: 3rem; height: 3rem; object-fit: cover; border-radius: .65rem; }
+.exercise-general-form { display: grid; gap: 1rem; max-width: 72rem; }
+.exercise-general-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .85rem; }
+.exercise-general-variants { display: grid; gap: .8rem; border: 1px solid var(--line); border-radius: 1rem; padding: 1rem; }
+.exercise-general-variant { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; align-items: end; gap: .7rem; padding-bottom: .7rem; border-bottom: 1px solid var(--line); }
+.exercise-general-variant:last-of-type { border-bottom: 0; }
+
+@media (max-width: 680px) {
+  .exercise-general-grid, .exercise-general-variant { grid-template-columns: 1fr; }
+}
 .desk-toasts { position: fixed; z-index: 3; right: 1rem; bottom: 1rem; display: grid; gap: .45rem; width: min(23rem, calc(100% - 2rem)); pointer-events: none; }
 .desk-counts, .staff-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: .7rem; }
 .desk-counts > div, .staff-metrics > div { display: grid; gap: .3rem; padding: .75rem; background: var(--surface); border: 1px solid var(--line); border-radius: .65rem; }
@@ -632,14 +648,17 @@ a.tile:hover, .routine-link:hover { border-color: #687046; background: var(--sur
 .exercise-catalog-item { display: flex; align-items: stretch; gap: .35rem; }
 .exercise-catalog-item .exercise-catalog-row { flex: 1; min-width: 0; }
 .exercise-favorite-button { flex: 0 0 auto; min-width: 2.65rem; min-height: 2.65rem; padding: .45rem; color: var(--muted); }
-.exercise-favorite-button.is-favorite { color: #d9ad32; border-color: #d9ad32; background: color-mix(in srgb, #d9ad32 14%, var(--surface)); }
+.exercise-favorite-button svg { display: block; overflow: visible; }
+.exercise-favorite-button.is-favorite { color: #f2c94c; border-color: #d9ad32; background: color-mix(in srgb, #d9ad32 14%, var(--surface)); }
+.exercise-favorite-button.is-favorite svg { fill: currentColor; filter: drop-shadow(0 0 2px color-mix(in srgb, currentColor 72%, transparent)); }
 .exercise-catalog-toggle { align-self: start; margin-bottom: .25rem; }
 .exercise-media-current { display: grid; place-items: center; min-height: 8rem; padding: .6rem; border: 1px solid var(--line); border-radius: .6rem; background: var(--surface); }
 .exercise-media-current img { max-width: 100%; width: min(14rem, 100%); height: 8rem; object-fit: contain; border-radius: .45rem; }
 .exercise-variant-editor { display: grid; gap: .65rem; padding: .75rem; border: 1px solid var(--line); border-radius: .6rem; }
-.exercise-detail-text-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: center; gap: .5rem 1rem; }
-.exercise-detail-text-columns p { margin: 0; }
+.exercise-detail-text-columns { display: grid; grid-template-columns: minmax(0, 1fr); align-content: center; gap: .35rem; flex: 1 1 auto; min-width: 0; }
+.exercise-detail-text-columns p { min-width: 0; margin: 0; overflow-wrap: anywhere; }
 .exercise-detail-actions { flex: 0 0 auto; margin: 0; }
+.exercise-edit-trigger { width: 2.65rem; min-width: 2.65rem; min-height: 2.65rem; padding: .5rem !important; }
 .exercise-preview-icon { width: 2.6rem; min-width: 2.6rem; padding: .5rem !important; }
 .workout-item-heading.editor { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; text-align: center; }
 .workout-exercise-open { display: grid; justify-items: center; width: min(100%, 14rem); padding: 0; border: 0; background: transparent; cursor: pointer; }

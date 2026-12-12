@@ -16,6 +16,7 @@ type ExerciseInput = Pick<Exercise, "name" | "muscleGroup" | "iconUrl"> & { vide
   id?: string;
   scope?: "gym" | "global";
   techniqueRecommendation: string;
+  categories?: string[];
   variants: { variantId?: string; variantName: string; implement?: string }[];
 };
 
@@ -88,7 +89,7 @@ export async function listExerciseMediaReferences(): Promise<ExerciseMediaRefere
   }).sort((a, b) => a.name.localeCompare(b.name, "es"));
 }
 
-export async function saveExercise(actor: Actor, { id, scope, variants, iconUrl, ...fields }: ExerciseInput, gymId: string) {
+export async function saveExercise(actor: Actor, { id, scope, variants, iconUrl, categories = [], ...fields }: ExerciseInput, gymId: string) {
   if (actor.role !== "dev" && scope === "global") throw new RequestError(403, "Solo Desarrollo puede editar el catálogo general.");
   const exerciseId = id ?? randomUUID();
   const [global, local] = exerciseRefs(exerciseId, gymId);
@@ -119,7 +120,7 @@ export async function saveExercise(actor: Actor, { id, scope, variants, iconUrl,
       variantIds: details.map(({ variantId }) => variantId),
       variantDetails: details,
       ...(current?.secondaryMuscles ? { secondaryMuscles: current.secondaryMuscles } : {}),
-      ...(current?.categories ? { categories: current.categories } : {}),
+      categories,
       createdBy: current?.createdBy ?? actor.uid,
       authorRole: existing?.authorRole ?? (actor.role === "dev" ? "developer" : actor.role),
       createdAt: existing?.createdAt ?? Timestamp.now(),

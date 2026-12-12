@@ -6,6 +6,35 @@ export class ApiError extends Error {
   }
 }
 
+export async function openWorkoutLiveStream(uid: string, onData: (data: unknown) => void, onError: (error: unknown) => void) {
+  const user = clientAuth("default").currentUser;
+  if (!user) throw new ApiError(401, "IniciÃ¡ sesiÃ³n para continuar.");
+  const controller = new AbortController();
+  const response = await fetch(`/api/workout-live-stream?uid=${encodeURIComponent(uid)}`, {
+    headers: { Authorization: `Bearer ${await user.getIdToken()}` }, signal: controller.signal,
+  });
+  if (!response.ok || !response.body) throw new ApiError(response.status, "No pudimos conectar el entrenamiento en vivo.");
+  void (async () => {
+    const reader = response.body!.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    try {
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const events = buffer.split("\n\n");
+        buffer = events.pop() ?? "";
+        for (const event of events) {
+          const line = event.split("\n").find((item) => item.startsWith("data: "));
+          if (line) onData(JSON.parse(line.slice(6)));
+        }
+      }
+    } catch (error) { if (!controller.signal.aborted) onError(error); }
+  })();
+  return () => controller.abort();
+}
+
 export async function api<T>(action: string, body: object = {}, gymId?: string): Promise<T> {
   return authenticatedRequest<T>("default", action, body, gymId);
 }
