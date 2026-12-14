@@ -57,7 +57,10 @@ function DialogExpandedContent({ title, heading, actions, headerAction, contentC
   const { collapse } = useExpandableScreen();
   const crystal = variant === "crystal";
   const crystalUi = contentClassName === "member-crystal-modal" ? "member-crystal-v2"
-    : contentClassName === "routine-crystal-modal" ? "routine-crystal-v2" : "crystal-v2";
+    : contentClassName === "routine-crystal-modal" ? "routine-crystal-v2"
+    : contentClassName === "income-calendar-crystal" ? "income-calendar-crystal"
+    : contentClassName === "enrollment-crystal-modal" ? "enrollment-crystal"
+    : contentClassName === "media-picker-crystal" ? "media-picker-crystal" : "crystal-v2";
   return <ExpandableScreenContent showCloseButton={false} className="dashboard-expanded-screen">
     <div data-ui={crystal ? crystalUi : undefined}
       className={["dashboard-expanded-content", crystal ? "" : "editor admin-panel", contentClassName].filter(Boolean).join(" ")} role="document">

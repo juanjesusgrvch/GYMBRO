@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type PointerEvent } from "react"
 
 import { cn } from "@/lib/utils"
 
@@ -67,16 +67,21 @@ export function dotColor(i: number, n: number, overrides?: string[]) {
 }
 
 export function fmtDate(s: string) {
-  return new Date(`${s}T00:00:00`).toLocaleDateString("en-US", {
+  const parsed = /^\d{4}-\d{2}-\d{2}$/.test(s)
+    ? new Date(`${s}T12:00:00-03:00`)
+    : new Date(s)
+  if (!Number.isFinite(parsed.getTime())) return "Fecha sin registrar"
+  return parsed.toLocaleDateString("es-AR", {
     weekday: "short",
     day: "numeric",
     month: "short",
     year: "numeric",
+    timeZone: "America/Argentina/Buenos_Aires",
   })
 }
 
 export function fmtNum(n: number) {
-  return n.toLocaleString("en-US")
+  return n.toLocaleString("es-AR")
 }
 
 /* ── Easing ── */
@@ -163,10 +168,10 @@ export function AnalyticsTooltip({
           ...(isTop
             ? { bottom: circR * 2 + gap, right: -(circR + 2) }
             : { top: circR * 2 + gap, left: -(circR + 2) }),
-          background: "var(--card)",
+          background: "rgba(11, 15, 18, .94)",
           borderRadius: 10,
           padding: "9px 13px",
-          border: "1px solid var(--border)",
+          border: "1px solid rgba(255, 255, 255, .14)",
           boxShadow: [
             "0 1px 2px -1px rgba(0,0,0,0.07)",
             "0 3px 8px 0 rgba(0,0,0,0.04)",
@@ -179,7 +184,7 @@ export function AnalyticsTooltip({
           style={{
             fontSize: 11,
             fontWeight: 500,
-            color: "var(--muted-foreground)",
+            color: "rgba(235, 240, 245, .72)",
             letterSpacing: "0.005em",
             lineHeight: 1,
             fontVariantNumeric: "tabular-nums",
@@ -200,7 +205,7 @@ export function AnalyticsTooltip({
             style={{
               fontSize: 12.5,
               fontWeight: 600,
-              color: "var(--foreground)",
+              color: "#fff",
               background: `color-mix(in srgb, ${color} 14%, transparent)`,
               padding: "1.5px 6px",
               borderRadius: 4,
@@ -213,12 +218,12 @@ export function AnalyticsTooltip({
             style={{
               fontSize: 13,
               fontWeight: 500,
-              color: "var(--muted-foreground)",
+              color: "rgba(235, 240, 245, .82)",
               fontVariantNumeric: "tabular-nums",
               lineHeight: "19px",
             }}
           >
-            {fmtNum(point.value)} {valueLabel}
+            {valueLabel === "$" ? `$ ${fmtNum(point.value)}` : `${fmtNum(point.value)} ${valueLabel}`}
           </span>
         </div>
       </div>
@@ -317,14 +322,11 @@ export function AnalyticsLineChart({
     if (pinnedIndices) {
       return pinnedIndices
     }
-    if (points.length >= 3) {
-      return [2, points.length - 1]
-    }
-    return points.length === 2 ? [0, 1] : [0]
+    return []
   }, [pinnedIndices, points.length])
 
-  const onMove = useCallback(
-    (e: React.MouseEvent<SVGSVGElement>) => {
+  const onPoint = useCallback(
+    (e: PointerEvent<SVGSVGElement>) => {
       const svg = svgRef.current
       if (!svg) {
         return
@@ -340,7 +342,7 @@ export function AnalyticsLineChart({
           ci = i
         }
       })
-      setHovered(md < 48 ? ci : null)
+      setHovered(md < 72 ? ci : null)
     },
     [points]
   )
@@ -357,6 +359,12 @@ export function AnalyticsLineChart({
 
   const gradId = `g-${useId().replaceAll(":", "")}`
 
+  if (points.length < 2) {
+    return <div className={cn(className, "analytics-chart-empty")} data-slot="analytics-line-chart-empty">
+      <span>No hay suficientes datos para mostrar una tendencia.</span>
+    </div>
+  }
+
   return (
     <div
       className={cn(className)}
@@ -372,8 +380,9 @@ export function AnalyticsLineChart({
       <svg
         aria-label="Analytics line chart"
         data-slot="analytics-line-chart-svg"
-        onMouseLeave={() => setHovered(null)}
-        onMouseMove={onMove}
+        onPointerLeave={() => setHovered(null)}
+        onPointerMove={onPoint}
+        onPointerDown={onPoint}
         ref={svgRef}
         role="img"
         style={{

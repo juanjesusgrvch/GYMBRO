@@ -112,6 +112,7 @@ export function RoutineWorkspace({ data, api, refresh, memberId, initialTargetId
     if (id) url.searchParams.set("rutina", id);
     else url.searchParams.delete("rutina");
     window.history.replaceState(window.history.state, "", url);
+    if (memberId && id) setHighlightRoutineId(id);
     setTrainingId(id);
   }
 
@@ -185,7 +186,7 @@ export function RoutineWorkspace({ data, api, refresh, memberId, initialTargetId
     onInitialTargetHandled?.();
   }, [initialTargetId, memberId]);
 
-  return <div className="routine-workspace">
+  return <div className={`routine-workspace${memberId ? " member-routine-workspace" : ""}`}>
       <section ref={assignedRef} className="admin-panel editor module-accent-routines">
       <div className="desk-heading"><h2>{memberId ? "Mis rutinas" : "Rutinas asignadas"}</h2>
         {!memberId && <label className="routine-assigned-search"><span className="sr-only">Buscar socio</span><input type="search" value={assignedQuery} placeholder="Buscar socio"
@@ -193,7 +194,7 @@ export function RoutineWorkspace({ data, api, refresh, memberId, initialTargetId
         <button className="button button-primary" type="button" onClick={() => start({})}><Plus size={18} aria-hidden /> Nueva rutina</button>
       </div>
       {message && <Notice kind="success">{message}</Notice>}
-      {editing && <DashboardDialog variant={editing.routine && !memberId ? "crystal" : undefined} contentClassName={editing.routine && !memberId ? "routine-crystal-modal" : ""} title={editing.routine?.routineName ?? editing.suggestion?.title ?? "Nueva rutina"}
+      {editing && <DashboardDialog variant={editing.routine ? "crystal" : undefined} contentClassName={editing.routine ? "routine-crystal-modal" : ""} title={editing.routine?.routineName ?? editing.suggestion?.title ?? "Nueva rutina"}
         leading={<RoutineIconDisplay icon={editing.routine?.icon ?? editing.suggestion?.icon ?? "tabler:barbell"} />} close={() => setEditing(undefined)}
         actions={editing.routine && !memberId ? <button className="button button-quiet" type="button" aria-label="Compartir rutina"
           onClick={() => { setSharingRoutine(editing.routine); setSharePin(""); setShareMessage(""); }}><Share2 size={18} /></button> : undefined}
@@ -228,7 +229,7 @@ export function RoutineWorkspace({ data, api, refresh, memberId, initialTargetId
         </form>
       </DashboardDialog>}
       {memberId ? data.routines.length ? <div className="routine-tile-grid">{[...data.routines].sort((a, b) => scoreRoutine(b, data.exercises, trainingPreferences) - scoreRoutine(a, data.exercises, trainingPreferences)).map((routine) =>
-        <div className={`routine-tile-wrap${routine.id === recommendedRoutineId ? " routine-tile-recommended" : ""}${routine.id === highlightRoutineId ? " routine-tile-highlight" : ""}`} key={routine.id} data-routine-id={routine.id}>
+        <div className={`routine-tile-wrap${!highlightRoutineId && routine.id === recommendedRoutineId ? " routine-tile-recommended" : ""}${routine.id === highlightRoutineId ? " routine-tile-highlight" : ""}`} key={routine.id} data-routine-id={routine.id}>
           <button className={`routine-tile training-tone-${routineTone(routine, data.exercises)}`} type="button" onClick={() => openTraining(routine.id)}>
             <RoutineIconDisplay icon={routine.icon} /><strong>{routine.routineName}</strong>
           </button>

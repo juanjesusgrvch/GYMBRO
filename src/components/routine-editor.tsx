@@ -143,13 +143,13 @@ export function RoutineEditor({ data, routine, suggestion, initialUserId, refres
     });
   }
 
-  return <form className="editor" onSubmit={submit}>
-    <div className="editor-grid">
-      <label>Nombre de la rutina<input name="name" required maxLength={100}
+  return <form className="editor routine-editor-form" onSubmit={submit}>
+    <div className="routine-editor-top-fields">
+      <label className="routine-name-field">Nombre de la rutina<input name="name" required maxLength={100}
         defaultValue={routine?.routineName ?? (suggestion && `${suggestion.title} · ${suggestion.level}`)} /></label>
-      <RoutineIconPicker value={icon} onChange={setIcon} disabled={busy} />
-      {!memberId && <RoutineMemberPicker users={data.users} value={target} onChange={setTarget} api={api} disabled={Boolean(routine)} />}
+      <div className="routine-editor-icon-slot"><RoutineIconPicker value={icon} onChange={setIcon} disabled={busy} /></div>
     </div>
+    {!memberId && <div className="routine-editor-member-field"><RoutineMemberPicker users={data.users} value={target} onChange={setTarget} api={api} disabled={Boolean(routine)} /></div>}
     <fieldset className="repeat-fields" disabled={busy}><legend>Ejercicios de la rutina</legend>
       {items.map((item, index) => {
         const exercise = data.exercises.find(({ id }) => id === item.exerciseId) ?? item.snapshot;

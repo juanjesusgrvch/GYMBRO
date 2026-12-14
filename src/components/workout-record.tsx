@@ -110,6 +110,14 @@ export function WorkoutRecordDialog({ api, routine, catalog, record, staffUid, c
 
   const plan = data?.routine ?? routine;
   const exercises = data?.exercises ?? catalog ?? [];
+  const recoverableConflict = !staffUid && !record && !data && error.includes("no es compatible");
+  async function recoverConflict() {
+    if (!routineId || busy) return;
+    setBusy(true); setError("");
+    try { await api("workout-cancel", { routineId }); setLoading(true); setAttempt((value) => value + 1); }
+    catch (reason) { setError(errorMessage(reason)); }
+    finally { setBusy(false); }
+  }
   return <>
   <DashboardDialog title={plan?.routineName ?? "Registro de entrenamiento"}
     leading={plan?.icon ? <RoutineIconDisplay icon={plan.icon} /> : <Dumbbell size={20} aria-hidden />}
@@ -127,6 +135,9 @@ export function WorkoutRecordDialog({ api, routine, catalog, record, staffUid, c
     {error && !data && <button className="button button-secondary" type="button" onClick={() => {
       setError(""); setLoading(true); setAttempt(attempt + 1);
     }}>Reintentar</button>}
+    {recoverableConflict && <button className="button button-secondary" type="button" disabled={busy} onClick={() => void recoverConflict()}>
+      {busy ? "Descartando…" : "Descartar e iniciar nueva sesión"}
+    </button>}
     {data?.workout.finished && <p className="muted">{localDate.format(new Date(data.workout.date))}</p>}
     {plan && !editing && <>
       <WorkoutPlan routine={plan} catalog={exercises} sets={data?.workout.series} openExercise={(exercise, variantId) => setExercisePreview({ exercise, variantId })} />

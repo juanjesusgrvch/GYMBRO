@@ -13,7 +13,7 @@ import { RequestError } from "@/server/errors";
 import { adminAuth } from "@/server/firebase";
 import { archiveMember, checkIn, home, member, memberAccount, memberAttendance, renew, saveMember, saveMemberAccount, saveTrainingPreferences, setMemberBan } from "@/server/members";
 import { closeTicket, desk, enrollmentDraft, newTicket, rememberFailedEnrollment, reservePin } from "@/server/enrollment";
-import { gyms, provisionStaff, requireGym, requireQr, rotateGymQr, rotateStaffKey, saveGym, staffAccounts } from "@/server/gyms";
+import { deleteGymLogo, gyms, MAX_GYM_LOGO_BYTES, provisionStaff, requireGym, requireQr, rotateGymQr, rotateStaffKey, saveGym, saveGymLogo, staffAccounts } from "@/server/gyms";
 import { gymLinkKeys, gymLinkLabels, isGymLink, type GymLinkKey } from "@/lib/gym-links";
 import { gymLinks, saveGymLinks } from "@/server/gym-links";
 import { prototypes, prototypeIdPattern, removePrototype, savePrototype } from "@/server/prototypes";
@@ -75,7 +75,7 @@ const exerciseInput = z.object({
   videoUrl: z.string().max(2048).url().refine((value) => value.startsWith("https://")).nullable().optional(),
   iconUrl: z.string().max(2048).url().refine((value) => value.startsWith("https://")).nullable().optional(),
   variants: z.array(z.union([shortText.transform((variantName) => ({ variantName })),
-    z.object({ variantId: id.optional(), variantName: shortText, implement: z.string().trim().max(100).optional() })])).min(1).max(20),
+    z.object({ variantId: id.optional(), variantName: shortText, implement: z.string().trim().max(100).optional(), technique: z.string().trim().max(2000).optional() })])).min(1).max(20),
 });
 const routineInput = z.object({
   id: id.optional(), userId: id, editableBy: id.optional(), routineName: shortText, icon: z.enum(routineIcons).optional(),
@@ -109,7 +109,7 @@ function withAge<T extends { age?: number; birthYear?: number; dateOfBirth?: Dat
 }
 
 const staffActions = new Set([
-  "gyms", "gym-save", "staff-accounts", "staff-save", "staff-key", "prototypes", "prototype-save", "prototype-delete", "review-maps-save",
+  "gyms", "gym-save", "gym-logo-upload", "gym-logo-delete", "staff-accounts", "staff-save", "staff-key", "prototypes", "prototype-save", "prototype-delete", "review-maps-save",
   "admin", "member", "member-pin", "member-pin-save", "member-profile-save", "member-detail", "member-history", "member-delete", "member-ban", "members", "renew", "exercise", "exercise-delete", "exercise-media-reference",
   "routine", "routine-delete", "routine-member-preferences", "desk", "desk-day", "desk-month", "enroll-open", "enroll-pin", "enroll-close", "enroll-draft", "renewal-member",
   "review-settings", "review-save", "plans", "plan-save", "metrics", "exercise-global-catalog",
@@ -184,7 +184,7 @@ async function handle(request: NextRequest, action: string, input: unknown) {
   if (role && action === "routine-suggestions") return routineSuggestions();
   if (staffActions.has(action)) {
     if (!role) throw new RequestError(403, "Acceso exclusivo del equipo del gimnasio.");
-    if (["gyms", "gym-save", "staff-accounts", "staff-save", "staff-key", "prototypes", "prototype-save", "prototype-delete", "review-save", "review-maps-save", "exercise-delete", "exercise-global-catalog", "gym-qr-rotate", "developer-member-preview", "developer-member-routine-save"].includes(action) && role !== "dev") {
+    if (["gyms", "gym-save", "gym-logo-upload", "gym-logo-delete", "staff-accounts", "staff-save", "staff-key", "prototypes", "prototype-save", "prototype-delete", "review-save", "review-maps-save", "exercise-delete", "exercise-global-catalog", "gym-qr-rotate", "developer-member-preview", "developer-member-routine-save"].includes(action) && role !== "dev") {
       throw new RequestError(403, "Solo Desarrollo puede gestionar gimnasios y accesos del equipo.");
     }
     if (action === "gyms") return gyms();
@@ -204,6 +204,14 @@ async function handle(request: NextRequest, action: string, input: unknown) {
       throw new RequestError(403, "Esta operación requiere permisos de administración.");
     }
     switch (action) {
+      case "gym-logo-upload": {
+        if (!(input instanceof FormData)) throw new RequestError(400, "Seleccioná un logo para cargar.");
+        const file = input.get("file");
+        if (!(file instanceof File)) throw new RequestError(400, "Seleccioná un logo para cargar.");
+        if (file.size > MAX_GYM_LOGO_BYTES) throw new RequestError(413, "El logo debe pesar menos de 5 MB.");
+        return saveGymLogo(gymId, Buffer.from(await file.arrayBuffer()));
+      }
+      case "gym-logo-delete": return deleteGymLogo(gymId);
       case "developer-member-preview": {
         const { uid } = z.object({ uid: id }).parse(input);
         return home(uid, gymId);
@@ -434,7 +442,7 @@ async function handle(request: NextRequest, action: string, input: unknown) {
 export async function POST(request: NextRequest, { params }: { params: Promise<{ action: string }> }) {
   const { action } = await params;
   try {
-    const input: unknown = action === "member-account-photo"
+    const input: unknown = ["member-account-photo", "gym-logo-upload"].includes(action)
       ? await request.formData().catch(() => null)
       : await request.json().catch(() => null);
     const result = await handle(request, action, input);

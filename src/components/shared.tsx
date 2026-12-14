@@ -8,9 +8,9 @@ import { clientAuth } from "@/lib/firebase-client";
 import { defaultGymId, gymIdPattern, staffRole, type StaffRole } from "@/lib/access";
 import type { DateOnly } from "@/lib/models";
 
-export function Brand({ href = "/", title = "GYMPRO" }: { href?: string; title?: string }) {
+export function Brand({ href = "/", title = "GYMPRO", logoUrl }: { href?: string; title?: string; logoUrl?: string | null }) {
   return <Link href={href} className="brand" aria-label={`${title}, inicio`}>
-    <span className="brand-icon"><Dumbbell size={23} aria-hidden /></span>
+    <span className="brand-icon">{logoUrl ? <img src={logoUrl} alt="" /> : <Dumbbell size={23} aria-hidden />}</span>
     <span>{title === "GYMPRO" ? <>GYM<span className="brand-accent">PRO</span></> : title}</span>
   </Link>;
 }
@@ -58,14 +58,14 @@ export function useSession(mode: "default" | "gym" = "default") {
   return { session, configurationError };
 }
 
-export function Shell({ children, area, mode = "default", showArea = false, footer, title, actions, hideLogout = false }: {
-  children: ReactNode; area: string; mode?: "default" | "gym"; showArea?: boolean; footer?: ReactNode; title?: string; actions?: ReactNode; hideLogout?: boolean;
+export function Shell({ children, area, mode = "default", showArea = false, footer, title, logoUrl, actions, hideLogout = false }: {
+  children: ReactNode; area: string; mode?: "default" | "gym"; showArea?: boolean; footer?: ReactNode; title?: string; logoUrl?: string | null; actions?: ReactNode; hideLogout?: boolean;
 }) {
   const [error, setError] = useState("");
   return <>
     <header className="topbar">
       <div className="topbar-inner">
-        <Brand href={mode === "gym" ? "/?acceso=gimnasio" : "/"} title={title || "GYMPRO"} />
+        <Brand href={mode === "gym" ? "/?acceso=gimnasio" : "/"} title={title || "GYMPRO"} logoUrl={logoUrl} />
         <span className={showArea ? "area-label area-label-mobile" : "area-label"}>{area}</span>
         {actions}
         {!hideLogout && <button className="button button-quiet logout" type="button" onClick={() => {

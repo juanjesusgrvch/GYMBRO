@@ -1,5 +1,6 @@
 "use client";
 
+import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Clock, Receipt, Search, UsersRound } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { errorMessage } from "@/lib/api";
 import type { AdminData, DateOnly, ReceptionDay, RenewalMember, TrainingPlan } from "@/lib/models";
@@ -12,6 +13,7 @@ export function DayRecords({ date, revision, compact = false }: { date: DateOnly
   const api = useStaffApi();
   const [data, setData] = useState<ReceptionDay>();
   const [error, setError] = useState("");
+  const [incomeOpen, setIncomeOpen] = useState(false);
   useEffect(() => {
     let active = true;
     api<ReceptionDay>("desk-day", { date }).then((result) => {
@@ -22,15 +24,25 @@ export function DayRecords({ date, revision, compact = false }: { date: DateOnly
   if (error) return <Notice>{error}</Notice>;
   if (!data || data.date !== date) return <Loading />;
   const collected = money.format(data.receivedTotalCents / 100);
-  if (compact) return <><dl className="calendar-summary editor-grid">
-    <div><dt>Ingresos registrados</dt><dd>{data.visits.length}</dd></div>
-    <div><dt>Cuotas recibidas</dt><dd>{collected}</dd></div>
-  </dl>{data.visits.length > 0 && <details>
-    <summary>Ver ingresos del día</summary>
-    <ul className="roster-list">{data.visits.map((visit) => <li key={visit.id}>
-      <strong>{visit.name}</strong><span>{localTime.format(new Date(visit.date))}</span>
-    </li>)}</ul>
-  </details>}</>;
+  if (compact) return <>
+    <dl className="calendar-summary income-summary-grid">
+      <div><dt><UsersRound size={15} aria-hidden />Ingresos registrados</dt><dd>{data.visits.length}</dd></div>
+      <div><dt><Receipt size={15} aria-hidden />Cuotas recibidas</dt><dd>{collected}</dd></div>
+    </dl>
+    <section className="income-day-accordion" aria-label="Ingresos del día">
+      <button className="income-day-trigger" type="button" aria-expanded={incomeOpen} onClick={() => setIncomeOpen((open) => !open)}>
+        <span><Receipt size={16} aria-hidden />Ingresos del día <small>{data.visits.length}</small></span>
+        <ChevronDown size={18} aria-hidden className={incomeOpen ? "is-open" : ""} />
+      </button>
+      {incomeOpen && <div className="income-day-list">
+        {data.visits.length ? data.visits.map((visit) => <article className="income-day-row" key={visit.id}>
+          <span className="income-member-initials" aria-hidden>{visit.name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase()}</span>
+          <strong>{visit.name}</strong>
+          <span className="income-time"><Clock size={14} aria-hidden />{localTime.format(new Date(visit.date))}</span>
+        </article>) : <p className="income-empty">No hubo ingresos registrados este día.</p>}
+      </div>}
+    </section>
+  </>;
   return <div className="editor-grid">
     <section className="admin-panel">
       <h3>Ingresos registrados · {data.visits.length}</h3>
@@ -77,14 +89,19 @@ export function AttendanceCalendar({ close }: { close: () => void }) {
     setDay(`${next}-01` as DateOnly);
   }
 
-  return <DashboardDialog title="Historial de ingresos" close={close}>
+  const monthInput = useRef<HTMLInputElement>(null);
+  const monthText = monthLabel.format(start);
+  return <DashboardDialog variant="crystal" contentClassName="income-calendar-crystal" title="Historial de ingresos" close={close}>
     <div className="calendar-toolbar">
-      <button className="button button-quiet" type="button" aria-label="Mes anterior" disabled={month === "1900-01"}
-        onClick={() => switchMonth(addCalendarDays(first, -1).slice(0, 7))}>‹</button>
-      <strong aria-live="polite">{monthLabel.format(start)}</strong>
-      <button className="button button-quiet" type="button" aria-label="Mes siguiente" disabled={month === gymDate().slice(0, 7)}
-        onClick={() => switchMonth(addCalendarDays(first, size).slice(0, 7))}>›</button>
-      <input aria-label="Mes y año" type="month" value={month} min="1900-01" max={gymDate().slice(0, 7)}
+      <button className="button button-quiet calendar-month-nav" type="button" aria-label="Mes anterior" disabled={month === "1900-01"}
+        onClick={() => switchMonth(addCalendarDays(first, -1).slice(0, 7))}><ChevronLeft size={18} aria-hidden /></button>
+      <button className="calendar-month-pill" type="button" aria-label={`Elegir mes, ${monthText}`} onClick={() => {
+        const input = monthInput.current as (HTMLInputElement & { showPicker?: () => void }) | null;
+        if (input?.showPicker) input.showPicker(); else input?.focus();
+      }}><CalendarDays size={17} aria-hidden /><strong aria-live="polite">{monthText}</strong></button>
+      <button className="button button-quiet calendar-month-nav" type="button" aria-label="Mes siguiente" disabled={month === gymDate().slice(0, 7)}
+        onClick={() => switchMonth(addCalendarDays(first, size).slice(0, 7))}><ChevronRight size={18} aria-hidden /></button>
+      <input ref={monthInput} className="calendar-month-input" aria-label="Mes y año" type="month" value={month} min="1900-01" max={gymDate().slice(0, 7)}
         onChange={(event) => switchMonth(event.target.value)} />
     </div>
     {error && <Notice>{error}</Notice>}
@@ -96,7 +113,7 @@ export function AttendanceCalendar({ close }: { close: () => void }) {
         const total = counts?.month === month ? counts.counts[date] ?? 0 : null;
         return <button key={date} className="calendar-day" type="button" aria-pressed={day === date} disabled={date > gymDate()}
           aria-label={`${date.split("-").reverse().join("/")}${total === null ? "" : `, ${total} ingresos`}`} onClick={() => setDay(date)}>
-          <strong>{i + 1}</strong>{total !== null && <small>{total}</small>}
+          <strong>{i + 1}</strong>{total !== null && <small className={total > 0 ? "has-income" : "no-income"}>{total > 0 ? total : ""}</small>}
         </button>;
       })}
     </div>
@@ -158,36 +175,41 @@ export function RenewalForm({ members, plans, onSaved, close }: {
   const expiry = selected?.paymentExpiryDate;
   const valid = expiry && !isExpired(expiry, gymDate());
   const last = selected?.lastPayment;
-  return <DashboardDialog title="Renovar cuota" close={close} contentClassName="compact-form-dialog">
+  return <DashboardDialog title="Renovar cuota" close={close} variant="crystal" contentClassName="renewal-crystal-modal">
     <form className="renewal-search" role="search" onSubmit={(event) => {
       event.preventDefault();
       if (pinMode && !busy) void select({ pin: query.trim() });
     }}>
-      <label>Buscar por nombre o PIN<input type="search" value={query} autoComplete="off" disabled={busy}
+      <label className="renewal-search-label">Buscar por nombre o PIN
+        <span className="renewal-search-input"><Search size={18} aria-hidden /><input type="search" placeholder="Buscar socio por nombre o PIN..." value={query} autoComplete="off" disabled={busy}
         onChange={(event) => {
           selectVersion.current++;
           setQuery(event.target.value);
           setSearching(false);
           setSelected(undefined);
           setError("");
-        }} /></label>
+        }} /></span></label>
       {pinMode && <button className="button button-secondary" type="submit" disabled={searching || busy}>Buscar PIN</button>}
     </form>
     {!pinMode && (visible.length ? <ul className="renewal-list ticket-list">
-      {visible.map(({ id, name }) => <li key={id}><button className="button button-secondary" type="button"
-        aria-pressed={selected?.id === id} disabled={busy} onClick={() => void select({ uid: id })}>{name}</button></li>)}
+      {visible.map(({ id, name }) => <li key={id}><button className="renewal-member-option" type="button"
+        aria-pressed={selected?.id === id} disabled={busy} onClick={() => void select({ uid: id })}>
+        <span className="renewal-member-avatar" aria-hidden>{name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase()}</span>
+        <strong>{name}</strong><span className="renewal-member-badge">Ver cuota</span><ChevronRight size={18} aria-hidden />
+      </button></li>)}
     </ul> : <p className="muted">No encontramos socios con ese nombre.</p>)}
     {searching && <Loading label="Buscando socio…" />}
     {error && <Notice>{error}</Notice>}
-    {selected && <section className="admin-panel editor" aria-label="Detalle de renovación">
-      <h3>{selected.name}</h3>
+    {selected && <section className="renewal-selected-card" aria-label="Detalle de renovación">
+      <div className="renewal-selected-heading"><div><h3>{selected.name}</h3>
       <p>{expiry ? `${valid ? "Cuota vigente hasta el" : "Cuota vencida el"} ${expiry.split("-").reverse().join("/")}` : "Cuota pendiente"}</p>
+      </div><button className="button button-quiet" type="button" disabled={busy} onClick={() => { setSelected(undefined); setQuery(""); }}>Cambiar</button></div>
       <p>{last ? <>Último pago: {last.date ? localDate.format(new Date(last.date)) : "fecha sin registrar"}
         {` · ${last.plan ?? "plan sin registrar"} · ${last.amountCents === null ? "importe sin registrar" : money.format(last.amountCents / 100)}`}</> : "Sin pagos anteriores."}</p>
-      <p className="muted">{valid ? "El plan se suma a los días que quedan de la cuota actual." : "La nueva vigencia empieza hoy."}</p>
+      <p className="renewal-expiry-note">{valid ? "El plan se suma a los días que quedan de la cuota actual." : "La nueva vigencia empieza hoy."}</p>
       {plans.length ? <form className="editor" key={selected.id} onSubmit={(event) => void save(event)}>
         <PlanFields plans={plans} />
-        <button className="button button-primary" type="submit" disabled={busy}>{busy ? "Guardando…" : "Registrar pago"}</button>
+        <button className="button button-primary renewal-submit" type="submit" disabled={busy}>{busy ? "Guardando…" : "Confirmar renovación"}</button>
       </form> : <Loading label="Cargando planes…" />}
     </section>}
   </DashboardDialog>;

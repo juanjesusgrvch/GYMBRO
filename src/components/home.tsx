@@ -149,7 +149,7 @@ function MemberHome({ sessionId, uid, gymId, mode }: { sessionId: string; uid: s
     };
   }, [day, gymId, request]);
 
-  return <Shell area={mode === "gym" ? "En el gimnasio" : "Desde casa"} title={data?.gym.name} mode={mode} showArea hideLogout
+  return <Shell area={mode === "gym" ? "En el gimnasio" : "Desde casa"} title={data?.gym.name} logoUrl={data?.gym.logoUrl} mode={mode} showArea hideLogout
     actions={<MemberProfile api={request} onLogout={() => void signOut(clientAuth(mode))} />} footer={<MemberLinks links={data?.links} />}>
     {error ? <><Notice>{error}</Notice><button className="button button-secondary" onClick={() => { setError(""); retry(attempt + 1); }}>Reintentar</button></>
       : !data ? <Loading /> : <>

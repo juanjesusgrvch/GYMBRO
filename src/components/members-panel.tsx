@@ -30,6 +30,42 @@ function expiryProgress(expiry: MemberRosterRow["paymentExpiryDate"], today: Adm
   const remaining = Math.ceil((Date.parse(`${expiry}T12:00:00Z`) - Date.parse(`${today}T12:00:00Z`)) / 86_400_000);
   return `${Math.max(8, Math.min(100, (remaining / 30) * 100))}%`;
 }
+function historyDate(value: string | null) {
+  if (!value) return null;
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(value) ? new Date(`${value}T12:00:00-03:00`) : new Date(value);
+  return Number.isFinite(date.getTime()) ? date : null;
+}
+function utcDay(date: Date) {
+  return date.toISOString().slice(0, 10);
+}
+function weekStart(date: Date) {
+  const start = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
+  const mondayOffset = (start.getUTCDay() + 6) % 7;
+  start.setUTCDate(start.getUTCDate() - mondayOffset);
+  return start;
+}
+const historyShortDate = new Intl.DateTimeFormat("es-AR", { day: "2-digit", month: "2-digit", year: "2-digit", timeZone: "America/Argentina/Buenos_Aires" });
+const historyMonth = new Intl.DateTimeFormat("es-AR", { month: "short", year: "2-digit", timeZone: "America/Argentina/Buenos_Aires" });
+function attendanceChartData(rows: MemberHistoryResult["rows"]) {
+  const dates = rows.flatMap(({ date }) => { const parsed = historyDate(date); return parsed ? [parsed] : []; });
+  const last = weekStart(dates.sort((a, b) => b.getTime() - a.getTime())[0] ?? new Date());
+  return Array.from({ length: 8 }, (_, index) => {
+    const start = new Date(last); start.setUTCDate(last.getUTCDate() - (7 - index) * 7);
+    const end = new Date(start); end.setUTCDate(start.getUTCDate() + 7);
+    const value = dates.filter((date) => date >= start && date < end).length;
+    return { date: utcDay(start), label: `Sem ${historyShortDate.format(start)}`, value };
+  });
+}
+function paymentChartData(rows: MemberHistoryResult["rows"]) {
+  const dates = rows.flatMap(({ date }) => { const parsed = historyDate(date); return parsed ? [parsed] : []; });
+  const last = dates.sort((a, b) => b.getTime() - a.getTime())[0] ?? new Date();
+  return Array.from({ length: 6 }, (_, index) => {
+    const month = new Date(Date.UTC(last.getUTCFullYear(), last.getUTCMonth() - (5 - index), 1));
+    const key = month.toISOString().slice(0, 7);
+    const matching = rows.filter((row) => historyDate(row.date)?.toISOString().slice(0, 7) === key);
+    return { date: `${key}-01`, label: historyMonth.format(month), value: matching.reduce((sum, row) => sum + (row.amountCents ?? 0), 0) / 100 };
+  });
+}
 type MemberHistoryResult = { rows: { id: string; date: string | null; plan?: string | null; amountCents?: number | null }[]; page: number; next: boolean; weekly?: Record<number, number> };
 
 export function MembersPanel({ role, data, refresh, onEnrollmentChanged, onAssignRoutine }: {
@@ -367,13 +403,29 @@ function MemberDialog({ row, role, data, refresh, close, onDeleted, onAssignRout
       {historyFilterOpen && <div className="member-history-filters"><label>Desde<input type="date" value={historyFrom} onChange={(event) => { setHistoryFrom(event.target.value); setHistoryPage(0); }} /></label>
         <label>Hasta<input type="date" value={historyTo} onChange={(event) => { setHistoryTo(event.target.value); setHistoryPage(0); }} /></label>
         <button className="button button-quiet" type="button" onClick={() => { setHistoryFrom(""); setHistoryTo(""); setHistoryPage(0); }}>Limpiar</button></div>}
-      {historyTab === "attendance" && historyResult?.weekly && <section className="member-attendance-chart" aria-label="Asistencias por día de la semana">
-        <h3>Asistencias por día</h3>
-        <AnalyticsLineChart valueLabel="asistencias" data={[1, 2, 3, 4, 5, 6, 0].map((day, index) => ({ date: String(day), label: ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"][index], value: historyResult.weekly?.[day] ?? 0 }))} height={220} />
+      {historyResult && historyTab === "attendance" && <section className="member-history-visuals member-history-attendance" aria-label="Resumen de asistencias">
+        <div className="member-history-kpis">
+          <div><span>Total asistencias</span><strong>{historyResult.rows.length}</strong></div>
+          <div><span>Promedio semanal</span><strong>{(historyResult.rows.length / 8).toFixed(1)}</strong></div>
+          <div><span>Última visita</span><strong>{historyDate(historyResult.rows[0]?.date) ? historyShortDate.format(historyDate(historyResult.rows[0]?.date)!) : "—"}</strong></div>
+        </div>
+        <div className="member-history-chart-card"><h3>Asistencias por semana</h3>
+          <AnalyticsLineChart valueLabel="asistencias" data={attendanceChartData(historyResult.rows)} height={220} />
+        </div>
+      </section>}
+      {historyResult && historyTab === "payments" && <section className="member-history-visuals member-history-payments" aria-label="Resumen de pagos">
+        <div className="member-history-kpis">
+          <div><span>Total abonado</span><strong>{money.format(historyResult.rows.reduce((sum, row) => sum + (row.amountCents ?? 0), 0) / 100)}</strong></div>
+          <div><span>Pagos registrados</span><strong>{historyResult.rows.length}</strong></div>
+          <div><span>Último plan</span><strong>{historyResult.rows[0]?.plan ?? "Sin plan"}</strong></div>
+        </div>
+        <div className="member-history-chart-card"><h3>Pagos por mes</h3>
+          <AnalyticsLineChart valueLabel="$" data={paymentChartData(historyResult.rows)} height={220} />
+        </div>
       </section>}
       {historyError && <Notice>{historyError}</Notice>}
       {historyLoading ? <Loading /> : <ul className="roster-list">{(historyResult?.rows ?? []).map((entry) => <li key={entry.id}>
-        {entry.date ? localDate.format(new Date(entry.date)) : "Fecha de pago sin registrar"}
+        {historyDate(entry.date) ? localDate.format(historyDate(entry.date)!) : "Fecha de pago sin registrar"}
         {historyTab === "payments" && <> · {entry.plan ?? "Plan sin registrar"}{entry.amountCents != null && ` · ${money.format(entry.amountCents / 100)}`}</>}
       </li>)}</ul>}
       {!historyLoading && !historyError && !historyResult?.rows.length && <p className="muted">No hay registros para ese rango.</p>}

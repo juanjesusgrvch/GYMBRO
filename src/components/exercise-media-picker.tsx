@@ -54,8 +54,8 @@ function Thumbnail({ id, src, alt, className = "" }: { id?: string; src?: string
   return <ExerciseMediaImage referenceId={id} src={src} alt={alt} className={className} />;
 }
 
-export function ExerciseMediaPicker({ exercise, api, refresh, scope = "global" }: {
-  exercise: CatalogExercise; api: typeof request; refresh: () => Promise<void>;
+export function ExerciseMediaPicker({ exercise, initialVariantId, api, refresh, scope = "global" }: {
+  exercise: CatalogExercise; initialVariantId?: string; api: typeof request; refresh: () => Promise<void>;
   scope?: "gym" | "global";
 }) {
   const [open, setOpen] = useState(false);
@@ -63,7 +63,7 @@ export function ExerciseMediaPicker({ exercise, api, refresh, scope = "global" }
   const [loadingReferences, setLoadingReferences] = useState(false);
   const [query, setQuery] = useState("");
   const [mediaTab, setMediaTab] = useState<"image" | "gif">("image");
-  const [variantId, setVariantId] = useState(exercise.variants[0]?.variantId ?? "");
+  const [variantId, setVariantId] = useState(initialVariantId ?? exercise.variants[0]?.variantId ?? "");
   const [selectedId, setSelectedId] = useState("");
   const [assignedImages, setAssignedImages] = useState<Record<string, string>>({});
   const [page, setPage] = useState(1);
@@ -138,7 +138,7 @@ export function ExerciseMediaPicker({ exercise, api, refresh, scope = "global" }
       </button>
     </div>
     {notice && <Notice kind="success">{notice}</Notice>}
-    {open && <DashboardDialog title={`Imagen · ${exercise.name}`} close={closePicker}>
+    {open && <DashboardDialog title={`Imagen · ${exercise.name}`} close={closePicker} variant="crystal" contentClassName="media-picker-crystal">
       <div className="exercise-media-dialog">
         {exercise.variants.length > 1 && <HaloSelectField label="Aplicar vista previa a" value={variantId}
           onChange={(next) => { setVariantId(next); setSelectedId(""); setPage(1); }}

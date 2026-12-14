@@ -17,7 +17,7 @@ type ExerciseInput = Pick<Exercise, "name" | "muscleGroup" | "iconUrl"> & { vide
   scope?: "gym" | "global";
   techniqueRecommendation: string;
   categories?: string[];
-  variants: { variantId?: string; variantName: string; implement?: string }[];
+  variants: { variantId?: string; variantName: string; implement?: string; technique?: string }[];
 };
 
 function globalExercises() {
@@ -108,10 +108,16 @@ export async function saveExercise(actor: Actor, { id, scope, variants, iconUrl,
       previousIds.some((variantId) => !provided.includes(variantId))) {
       throw new RequestError(409, "El catálogo cambió. Recargá el ejercicio antes de editarlo.");
     }
-    const details = variants.map(({ variantId, variantName }) => ({
-      ...current?.variants.find((variant) => variant.variantId === variantId),
-      variantId: variantId ?? randomUUID(), variantName, ...(variants.find((entry) => entry.variantId === variantId)?.implement ? { implement: variants.find((entry) => entry.variantId === variantId)?.implement } : {}),
-    }));
+    const details = variants.map(({ variantId, variantName, technique }) => {
+      const previous = current?.variants.find((variant) => variant.variantId === variantId);
+      const { technique: _previousTechnique, ...previousWithoutTechnique } = previous ?? {};
+      return {
+      ...previousWithoutTechnique,
+      variantId: variantId ?? randomUUID(), variantName,
+      ...(variants.find((entry) => entry.variantId === variantId)?.implement ? { implement: variants.find((entry) => entry.variantId === variantId)?.implement } : {}),
+      ...(technique?.trim() ? { technique: technique.trim() } : {}),
+      };
+    });
     const existing = (ref === local ? localDoc : globalDoc).data() as StoredExercise | undefined;
     const entry: StoredExercise = {
       ...fields, id: ref.id, iconUrl: iconUrl === undefined ? existing?.iconUrl ?? null : iconUrl,

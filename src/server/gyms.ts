@@ -1,10 +1,12 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
+import { FieldValue } from "firebase-admin/firestore";
+import sharp from "sharp";
 import { z } from "zod";
 import { defaultGymId, type StaffRole } from "@/lib/access";
 import type { Gym, StaffAccount } from "@/lib/models";
 import { hostedGymproOrigin } from "@/lib/reviews";
 import { RequestError } from "./errors";
-import { adminAuth, db } from "./firebase";
+import { adminAuth, db, storageBucket } from "./firebase";
 import { reserveStaffKey } from "./staff-key-index";
 
 export function gymCollection(gymId: string, name: string) {
@@ -12,16 +14,62 @@ export function gymCollection(gymId: string, name: string) {
   return gymId === defaultGymId ? store.collection(name) : store.collection("gyms").doc(gymId).collection(name);
 }
 
+export const MAX_GYM_LOGO_BYTES = 5 * 1024 * 1024;
+
+async function gymLogoUrl(path?: string | null) {
+  if (!path) return null;
+  const emulator = process.env.FIREBASE_STORAGE_EMULATOR_HOST || process.env.STORAGE_EMULATOR_HOST;
+  if (emulator) {
+    const bucket = storageBucket().name;
+    return `http://${emulator}/v0/b/${encodeURIComponent(bucket)}/o/${encodeURIComponent(path)}?alt=media`;
+  }
+  const [url] = await storageBucket().file(path).getSignedUrl({ action: "read", expires: Date.now() + 55 * 60_000 });
+  return url;
+}
+
 export async function requireGym(id: string): Promise<Gym> {
   const info = await db().collection("gyms").doc(id).get();
-  if (info.exists) return { id, name: info.get("name") as string };
+  if (info.exists) return { id, name: info.get("name") as string, logoUrl: await gymLogoUrl(info.get("logoPath")) };
   throw new RequestError(404, "No encontramos este gimnasio.");
 }
 
 export async function gyms() {
   const data = await db().collection("gyms").get();
-  return data.docs.map((doc) => ({ id: doc.id, name: doc.get("name") as string }))
+  const records = await Promise.all(data.docs.map(async (doc) => ({ id: doc.id, name: doc.get("name") as string,
+    logoUrl: await gymLogoUrl(doc.get("logoPath")) })));
+  return records
     .sort((a, b) => a.name.localeCompare(b.name, "es"));
+}
+
+export async function saveGymLogo(gymId: string, bytes: Buffer) {
+  if (!bytes.length || bytes.length > MAX_GYM_LOGO_BYTES) throw new RequestError(413, "El logo debe pesar menos de 5 MB.");
+  let converted: Buffer;
+  try {
+    const image = sharp(bytes, { limitInputPixels: 20_000_000 });
+    const metadata = await image.metadata();
+    if (!["jpeg", "png", "webp", "avif", "heif"].includes(metadata.format ?? "")) {
+      throw new RequestError(415, "Usá una imagen JPG, PNG o WebP.");
+    }
+    converted = await image.resize(800, 800, { fit: "inside", withoutEnlargement: true }).webp({ quality: 88 }).toBuffer();
+  } catch (error) {
+    if (error instanceof RequestError) throw error;
+    throw new RequestError(415, "No pudimos leer esa imagen. Elegí un archivo JPG, PNG o WebP.");
+  }
+  const path = `gyms/${gymId}/brand/logo.webp`;
+  await storageBucket().file(path).save(converted, { resumable: false,
+    metadata: { contentType: "image/webp", cacheControl: "public, max-age=300" } });
+  await db().collection("gyms").doc(gymId).update({ logoPath: path });
+  return requireGym(gymId);
+}
+
+export async function deleteGymLogo(gymId: string) {
+  const ref = db().collection("gyms").doc(gymId);
+  const record = await ref.get();
+  if (!record.exists) throw new RequestError(404, "No encontramos este gimnasio.");
+  const path = record.get("logoPath");
+  await ref.update({ logoPath: FieldValue.delete() });
+  if (typeof path === "string") await storageBucket().file(path).delete({ ignoreNotFound: true });
+  return requireGym(gymId);
 }
 
 export async function saveGym(id: string, name: string, createOnly: boolean) {

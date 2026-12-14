@@ -37,15 +37,16 @@ export function AdminScreen() {
 function StaffPanel({ role, initialGym }: { role: StaffRole; initialGym: string }) {
   const [selectedGym, setSelectedGym] = useState<string>();
   const [gymName, setGymName] = useState("");
+  const [gymLogoUrl, setGymLogoUrl] = useState<string | null>(null);
   const gymId = role === "dev" ? selectedGym : initialGym;
   const area = role === "dev" ? "Desarrollo" : role === "admin" ? "Administración" : "Moderación";
-  return <Shell area={area} title={gymName || undefined}>
+  return <Shell area={area} title={gymName || undefined} logoUrl={gymLogoUrl}>
     {role === "dev" && (gymId
       ? <button className="button button-secondary dev-back" type="button" onClick={() => setSelectedGym(undefined)}>Volver a gimnasios</button>
       : <DevConsole openGym={(id) => setSelectedGym(id)} />)}
     {gymId && <StaffGym.Provider key={gymId} value={gymId}>
       {/* El panel respeta siempre el rol real de la sesión. */}
-      <AdminPanel key={gymId} role={role} onGymName={setGymName} />
+      <AdminPanel key={gymId} role={role} onGym={(gym) => { setGymName(gym.name); setGymLogoUrl(gym.logoUrl ?? null); }} />
     </StaffGym.Provider>}
   </Shell>;
 }
@@ -61,7 +62,7 @@ const tabs = [
 
 type Tab = typeof tabs[number]["id"];
 
-function AdminPanel({ role, initialTab, onGymName }: { role: StaffRole; initialTab?: Tab; onGymName: (name: string) => void }) {
+function AdminPanel({ role, initialTab, onGym }: { role: StaffRole; initialTab?: Tab; onGym: (gym: AdminData["gym"]) => void }) {
   const [tab, setTab] = useState<Tab>(initialTab ?? (role === "instructor" ? "desk" : "metrics"));
   const [routineTarget, setRoutineTarget] = useState<string>();
   const api = useStaffApi();
@@ -84,7 +85,7 @@ function AdminPanel({ role, initialTab, onGymName }: { role: StaffRole; initialT
 
   useEffect(() => {
     let current = true;
-    api<AdminData>("admin").then((result) => { if (current) { setData(result); onGymName(result.gym.name); } })
+    api<AdminData>("admin").then((result) => { if (current) { setData(result); onGym(result.gym); } })
       .catch((reason) => { if (current) setError(errorMessage(reason)); });
     return () => { current = false; };
   }, [api, attempt]);

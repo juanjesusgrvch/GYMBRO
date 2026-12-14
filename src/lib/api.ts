@@ -43,6 +43,22 @@ export async function gymApi<T>(action: string, body: object = {}, gymId?: strin
   return authenticatedRequest<T>("gym", action, body, gymId);
 }
 
+export async function uploadGymLogo(gymId: string, file: File): Promise<{ id: string; name: string; logoUrl?: string | null }> {
+  const user = clientAuth("default").currentUser;
+  if (!user) throw new ApiError(401, "Iniciá sesión para continuar.");
+  const form = new FormData();
+  form.set("file", file);
+  const response = await fetch("/api/gym-logo-upload", { method: "POST",
+    headers: { Authorization: `Bearer ${await user.getIdToken()}`, "X-Gym-Id": gymId }, body: form });
+  const data = await response.json().catch(() => undefined);
+  if (!response.ok || data === undefined) throw new ApiError(response.status, data?.message ?? "No pudimos cargar el logo.");
+  return data as { id: string; name: string; logoUrl?: string | null };
+}
+
+export async function deleteGymLogo(gymId: string): Promise<{ id: string; name: string; logoUrl?: string | null }> {
+  return authenticatedRequest<{ id: string; name: string; logoUrl?: string | null }>("default", "gym-logo-delete", {}, gymId);
+}
+
 export async function uploadMemberPhoto(file: File): Promise<{ photoUrl: string | null }> {
   const user = clientAuth("default").currentUser;
   if (!user) throw new ApiError(401, "Iniciá sesión para continuar.");

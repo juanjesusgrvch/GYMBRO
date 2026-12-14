@@ -137,17 +137,17 @@ export function ExerciseCatalogPanel({ api, exercises, users = [], memberId, act
           title={favorites.has(`${exercise.id}__${variants[0].variantId}`) ? "Quitar de favoritos" : "Agregar a favoritos"}
           onClick={() => void toggleFavorite(exercise.id, variants[0].variantId)}><Star size={20} fill="currentColor" aria-hidden /></button>}
       </li>)}
-    </ul> : <p className="muted">No hay ejercicios para esos filtros.</p>}
+    </ul> : <p className="muted">Aquí verás los ejercicios que agregues a Favoritos.</p>}
     <Pager page={current} pageCount={pageCount} change={setPage} />
     {exercise && selected && <ExerciseDialog key={exercise.id} exercise={exercise} initialVariant={selected.variantId}
-      users={users} memberId={memberId} api={api} edit={edit} close={() => setSelected(undefined)}
+      users={users} memberId={memberId} api={api} close={() => setSelected(undefined)}
       saved={() => setRevision((value) => value + 1)} favoriteKeys={favorites} onFavorite={toggleFavorite} />}
   </section>;
 }
 
-export function ExerciseDialog({ exercise, initialVariant, users, memberId, api, close, saved, edit, favoriteKeys, onFavorite }: {
+export function ExerciseDialog({ exercise, initialVariant, users, memberId, api, close, saved, favoriteKeys, onFavorite }: {
   exercise: CatalogExercise; initialVariant: string; users: AdminData["users"]; memberId?: string; api: typeof request;
-  close: () => void; saved: () => void; edit?: (exercise: CatalogExercise) => ReactNode;
+  close: () => void; saved: () => void;
   favoriteKeys?: Set<string>; onFavorite?: (exerciseId: string, variantId: string) => Promise<void>;
 }) {
   const [variantId, setVariantId] = useState(initialVariant);
@@ -166,7 +166,7 @@ export function ExerciseDialog({ exercise, initialVariant, users, memberId, api,
   const isFavorite = favoriteKeys?.has(`${exercise.id}__${variantId}`) ?? false;
   const historyVariant = filterVariant || exercise.variants.length === 1 ? variantId : undefined;
   const { result, error } = useWorkoutHistory(api, tab === "history" ? uid : "", !memberId, page, revision, exercise.id, historyVariant);
-  return <DashboardDialog title={exercise.name} close={close} leading={<Dumbbell size={20} aria-hidden />}>
+  return <DashboardDialog title={exercise.name} close={close} variant="crystal" contentClassName="exercise-detail-crystal" leading={<Dumbbell size={20} aria-hidden />}>
     <section className="exercise-detail-summary">
       <button className="exercise-detail-thumbnail" type="button" disabled={!hasPreview} aria-label="Ver vista previa" onClick={() => setPreview(true)}>
         {previewUrl ? <ExerciseMediaImage referenceId={previewReference} src={previewUrl} alt="" /> : <ImageIcon size={28} aria-hidden />}
@@ -176,7 +176,6 @@ export function ExerciseDialog({ exercise, initialVariant, users, memberId, api,
         <p>{variant ? variantLabel(variant) : exercise.muscleGroup}</p>
       </div>
       <div className="exercise-detail-actions">
-        {edit?.(exercise)}
         {memberId && onFavorite && <button className={`button button-secondary exercise-favorite-button${isFavorite ? " is-favorite" : ""}`} type="button"
           aria-label={isFavorite ? "Quitar de favoritos" : "Agregar a favoritos"} title={isFavorite ? "Quitar de favoritos" : "Agregar a favoritos"}
           onClick={() => void onFavorite(exercise.id, variantId)}><Star size={18} fill="currentColor" aria-hidden /></button>}
@@ -199,14 +198,16 @@ export function ExerciseDialog({ exercise, initialVariant, users, memberId, api,
       {error && <Notice>{error}</Notice>}
       {uid && !result && !error && <Loading />}
       {result && (result.total ? <>
-        <div className="metrics workout-metrics">
-          <div><span>Entrenamientos</span><strong>{result.total}</strong></div>
-          <div><span>Última serie</span><strong>{result.latest && setLabel(result.latest)}</strong></div>
-          {historyVariant && <div><span>Mejor serie</span><strong>{result.best && setLabel(result.best)}</strong></div>}
+        <div className="metrics workout-metrics exercise-history-kpis">
+          <div><span>Mejor marca</span><strong>{result.best ? setLabel(result.best) : "—"}</strong></div>
+          <div><span>Último registro</span><strong>{result.latest ? `${localDate.format(new Date(result.rows[0].date))} · ${setLabel(result.latest)}` : "—"}</strong></div>
+          <div><span>Sesiones</span><strong>{result.total}</strong></div>
         </div>
-        <ul className="workout-record-list">{result.rows.map((row) => <li key={row.id}>
-          <button className="exercise-catalog-row" type="button" onClick={() => setSelected(row)}>
-            <span><strong>{row.routineName}</strong><small>{localDate.format(new Date(row.date))} · {row.sets.filter((set) => !("incomplete" in set)).length} series completas</small></span>
+        <ul className="workout-record-list exercise-history-sessions">{result.rows.map((row) => <li key={row.id}>
+          <button className="exercise-session-card" type="button" onClick={() => setSelected(row)}>
+            <span className="exercise-session-heading"><strong>{row.routineName}</strong><small>{localDate.format(new Date(row.date))}</small></span>
+            {!historyVariant && <span className="exercise-session-variants">{[...new Set(row.sets.map((set) => exercise.variants.find(({ variantId }) => variantId === set.variantId)).filter(Boolean).map((option) => variantLabel(option!)))].map((label) => <span key={label}>{label}</span>)}</span>}
+            <span className="exercise-session-sets">{row.sets.map((set, index) => <span key={index}>{"incomplete" in set ? `S${index + 1}: incompleta` : `S${index + 1}: ${setLabel(set)}`}</span>)}</span>
             <ChevronRight size={18} aria-hidden />
           </button>
         </li>)}</ul>
@@ -215,7 +216,9 @@ export function ExerciseDialog({ exercise, initialVariant, users, memberId, api,
         ? "Incluí este ejercicio en alguna rutina y completala para ver el registro de tu progreso."
         : "Este socio todavía no tiene registros para esta variante."}</p>)}
     </> : <>
-      <div><h3>Recomendación de técnica</h3><p>{exercise.techniqueRecommendation || "Todavía no hay una recomendación de técnica."}</p></div>
+      <div className="exercise-info-cards"><article><h3>Recomendación de técnica</h3><p>{variant?.technique || exercise.techniqueRecommendation || "Todavía no hay una recomendación de técnica."}</p></article>
+        {exercise.videoUrl && <article><h3>Video del ejercicio</h3><a className="button button-secondary" href={exercise.videoUrl} target="_blank" rel="noreferrer">Ver video</a></article>}
+      </div>
     </>}
     {preview && <DashboardDialog title={`Vista previa · ${exercise.name}${variant ? ` · ${variant.variantName}` : ""}`} close={() => setPreview(false)}>
       {!hasPreview

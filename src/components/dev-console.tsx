@@ -2,7 +2,7 @@
 
 import { Building2, ChevronDown, Settings } from "lucide-react";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { api, errorMessage } from "@/lib/api";
+import { api, deleteGymLogo, errorMessage, uploadGymLogo } from "@/lib/api";
 import type { Gym } from "@/lib/models";
 import { PrototypeInventory } from "./prototype-inventory";
 import { Loading, Notice } from "./shared";
@@ -79,6 +79,7 @@ export function DevConsole({ openGym }: { openGym: (id: string, view?: "dev" | "
               {staffOpen && <StaffKeys gymId={gym.id} />}
               {configOpen && <div className="editor dev-gym-config">
                 <details><summary>Cambiar nombre</summary><GymForm gym={gym} onSaved={update} /></details>
+                <GymLogoEditor gym={gym} onSaved={update} />
                 <PrototypeInventory gymId={gym.id} />
               </div>}
             </div>}
@@ -105,7 +106,7 @@ function GymForm({ gym, onSaved }: { gym?: Gym; onSaved: (gym: Gym) => void }) {
     setSaved(false);
     try {
       const result = await api<{ id: string }>("gym-save", { gymId, name, createOnly: !gym });
-      onSaved({ id: result.id, name });
+      onSaved({ ...gym, id: result.id, name });
       setSaved(true);
     } catch (reason) { setError(errorMessage(reason)); }
     finally { setBusy(false); }
@@ -121,4 +122,38 @@ function GymForm({ gym, onSaved }: { gym?: Gym; onSaved: (gym: Gym) => void }) {
     {saved && <Notice kind="success">Nombre actualizado.</Notice>}
     <button className="button button-secondary" type="submit" disabled={busy}>{busy ? "Guardando…" : gym ? "Guardar nombre" : "Crear gimnasio"}</button>
   </form>;
+}
+
+function GymLogoEditor({ gym, onSaved }: { gym: Gym; onSaved: (gym: Gym) => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  async function change(file: File | undefined) {
+    if (!file || busy) return;
+    setBusy(true);
+    setError("");
+    try { onSaved(await uploadGymLogo(gym.id, file)); }
+    catch (reason) { setError(errorMessage(reason)); }
+    finally { setBusy(false); }
+  }
+
+  async function remove() {
+    if (busy || !gym.logoUrl) return;
+    setBusy(true);
+    setError("");
+    try { onSaved(await deleteGymLogo(gym.id)); }
+    catch (reason) { setError(errorMessage(reason)); }
+    finally { setBusy(false); }
+  }
+
+  return <section className="admin-panel gym-logo-editor" aria-labelledby={`gym-logo-${gym.id}`}>
+    <div><h3 id={`gym-logo-${gym.id}`}>Logo del gimnasio</h3><p className="muted">JPG, PNG o WebP · máximo 5 MB.</p></div>
+    <div className="gym-logo-preview">{gym.logoUrl ? <img src={gym.logoUrl} alt="Logo actual del gimnasio" /> : <Building2 size={34} aria-hidden />}</div>
+    <div className="staff-key-actions">
+      <label className="button button-secondary">{busy ? "Procesando…" : "Subir/cambiar imagen"}
+        <input type="file" accept="image/jpeg,image/png,image/webp,image/avif" disabled={busy} onChange={(event) => { void change(event.target.files?.[0]); event.currentTarget.value = ""; }} /></label>
+      <button className="button button-quiet" type="button" disabled={busy || !gym.logoUrl} onClick={() => void remove()}>Quitar logo</button>
+    </div>
+    {error && <Notice>{error}</Notice>}
+  </section>;
 }

@@ -103,10 +103,11 @@ export async function resumeWorkout(uid: string, routineId: string, gymId: strin
   if (!active.exists) return null;
   const workoutId = active.get("workoutId");
   if (typeof workoutId !== "string" || !workoutId) return null;
-  const data = await workoutRecord(uid, workoutId, gymId);
-  if (data.workout.finished) return null;
+  const snapshot = await gymCollection(gymId, "workoutLogs").doc(workoutId).get();
+  const workout = snapshot.data() as StoredWorkout | undefined;
+  if (!workout || workout.userId !== uid || workout.finished) return null;
   const ownerUid = (active.get("ownerUid") ?? active.get("editorUid") ?? uid) as string;
-  return trainingData(data.workout as unknown as StoredWorkout, gymId, {
+  return trainingData(workout, gymId, {
     alreadyActive: true, ownerUid, ownerRole: (active.get("ownerRole") ?? "member") as string, canEdit: ownerUid === actorUid,
   });
 }
@@ -116,10 +117,11 @@ export async function resumeAnyWorkout(uid: string, gymId: string, actorUid = ui
   for (const doc of snapshot.docs) {
     const workoutId = doc.get("workoutId") as string | undefined;
     if (!workoutId) continue;
-    const data = await workoutRecord(uid, workoutId, gymId).catch(() => null);
-    if (data && !data.workout.finished) {
+    const snapshot = await gymCollection(gymId, "workoutLogs").doc(workoutId).get();
+    const workout = snapshot.data() as StoredWorkout | undefined;
+    if (workout && workout.userId === uid && !workout.finished) {
       const ownerUid = (doc.get("ownerUid") ?? doc.get("editorUid") ?? uid) as string;
-      return trainingData(data.workout as unknown as StoredWorkout, gymId, {
+      return trainingData(workout, gymId, {
         alreadyActive: true, ownerUid, ownerRole: (doc.get("ownerRole") ?? "member") as string, canEdit: ownerUid === actorUid,
       });
     }

@@ -43,7 +43,7 @@ export function useEnrollmentDialog() {
 export function EnrollmentDialog({ ticket, plans, dismiss, onFailed, onClosed }: {
   ticket: Ticket; plans: TrainingPlan[]; dismiss: () => void; onFailed: () => void; onClosed: (pin: string, homeCode: string) => void;
 }) {
-  return <DashboardDialog title="Agregar inscripción" close={dismiss} contentClassName="compact-form-dialog">
+  return <DashboardDialog title="Agregar inscripción" close={dismiss} variant="crystal" contentClassName="enrollment-crystal-modal">
     <TicketForm key={ticket.id} id={ticket.id} draft={ticket.draft} plans={plans} onFailed={onFailed} onClosed={onClosed} />
   </DashboardDialog>;
 }
@@ -97,7 +97,7 @@ function TicketForm({ id, draft, plans, onClosed, onFailed }: {
     } finally { lock.current = false; setBusy(null); }
   }
 
-  return <form className="editor" noValidate onSubmit={(event) => void close(event)}>
+  return <form className="editor enrollment-form" noValidate onSubmit={(event) => void close(event)}>
     <HaloTabs value={source} onValueChange={(value) => setSource(value as EnrollmentDraft["source"])}>
       <HaloTabsList variant="pill" className="enrollment-tabs" aria-label="Tipo de pago">
         <HaloTabsTrigger value="new" disabled={!!busy}>Registrar primer pago</HaloTabsTrigger>
@@ -106,20 +106,22 @@ function TicketForm({ id, draft, plans, onClosed, onFailed }: {
       </HaloTabsList>
     </HaloTabs>
     <MemberFields enrollment name={draft?.name} dateOfBirth={draft?.dateOfBirth} gender={draft?.gender} />
-    <div className="editor-grid">
+    <div className="enrollment-pin-row">
       <div className="ticket-pin">
         <label>PIN de 4 a 12 dígitos<input value={pin} onChange={(event) => setPin(event.target.value.replace(/\D/g, "").slice(0, 12))}
           inputMode="numeric" autoComplete="off" minLength={4} maxLength={12} pattern="[0-9]{4,12}" required /></label>
         <button className="button button-secondary" disabled={!!busy} type="button"
           onClick={() => void draw()}>{busy === "pin" ? "Sorteando…" : "Sortear PIN"}</button>
       </div>
+    </div>
+    <div className="enrollment-plan-section">
+      {plans.length ? <PlanFields enrollment plans={plans} initialPlanId={draft?.planId} initialAmount={draft?.amount} />
+        : <p className="muted">Planes del gimnasio pendientes de carga.</p>}
       {source === "prepaid" && <label>Fecha que abonó<input type="date" max={gymDate()} value={paidOn} required
         onChange={(event) => setPaidOn(event.target.value)} /></label>}
     </div>
-    {plans.length ? <PlanFields enrollment plans={plans} initialPlanId={draft?.planId} initialAmount={draft?.amount} />
-      : <p className="muted">Planes del gimnasio pendientes de carga.</p>}
     {error && <Notice>{error}</Notice>}
-    <button className="button button-primary" disabled={!!busy || !plans.length} type="submit">
+    <button className="button button-primary enrollment-submit" disabled={!!busy || !plans.length} type="submit">
       {busy === "close" ? "Guardando…" : "Cerrar inscripción"}
     </button>
   </form>;

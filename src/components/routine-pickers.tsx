@@ -86,7 +86,7 @@ export function RoutineMemberPicker({ users, value, onChange, api, disabled, all
 
   if (disabled) return <label>Socio<input readOnly value={users.find(({ id }) => id === value)?.name ?? "Socio asignado"} /></label>;
   return <div className="editor">
-    <ChoiceInput label="Socio" placeholder="Buscar socio registrado" text={query}
+    <ChoiceInput label="Socio" placeholder="Buscar Registro de Ejercicio" text={query}
       onChange={(text) => { pendingSearch.current++; setSearching(false); setQuery(text); setError(""); onChange(""); }}
       options={candidates} onChoose={pick} />
     {exactPin && <button className="button button-secondary" type="button" disabled={searching} onClick={() => void findPin()}>

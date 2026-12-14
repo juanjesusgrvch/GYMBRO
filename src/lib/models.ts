@@ -37,6 +37,7 @@ export interface ExerciseVariant {
   variantId: string;
   variantName: string;
   implement?: string;
+  technique?: string;
   mediaType?: "gif" | "image";
   mediaReferenceId?: string;
   iconUrl?: string | null;
@@ -212,6 +213,7 @@ export interface TrainingData {
 export interface Gym {
   id: string;
   name: string;
+  logoUrl?: string | null;
 }
 
 export type PrototypeKind = "nfc" | "qr";
