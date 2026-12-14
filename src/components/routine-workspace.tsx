@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronDown, ChevronRight, Pencil, Plus, Share2 } from "lucide-react";
+import { ChevronDown, ChevronRight, Dumbbell, Pencil, Plus, Share2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { errorMessage, type api as request } from "@/lib/api";
 import type { AdminData, CatalogExercise, Routine, RoutineSuggestion, TrainingData, TrainingPreferences } from "@/lib/models";
@@ -31,6 +31,7 @@ export function RoutineWorkspace({ data, api, refresh, memberId, initialTargetId
   initialPreferences?: TrainingPreferences; persistPreferences?: boolean;
 }) {
   const [editing, setEditing] = useState<Editing>();
+  const [recordingRoutine, setRecordingRoutine] = useState<Routine>();
   const [preview, setPreview] = useState<RoutineSuggestion>();
   const [suggestions, setSuggestions] = useState<RoutineSuggestion[]>();
   const [error, setError] = useState("");
@@ -192,16 +193,21 @@ export function RoutineWorkspace({ data, api, refresh, memberId, initialTargetId
         <button className="button button-primary" type="button" onClick={() => start({})}><Plus size={18} aria-hidden /> Nueva rutina</button>
       </div>
       {message && <Notice kind="success">{message}</Notice>}
-      {editing && <DashboardDialog title={editing.routine?.routineName ?? editing.suggestion?.title ?? "Nueva rutina"}
+      {editing && <DashboardDialog variant={editing.routine && !memberId ? "crystal" : undefined} contentClassName={editing.routine && !memberId ? "routine-crystal-modal" : ""} title={editing.routine?.routineName ?? editing.suggestion?.title ?? "Nueva rutina"}
         leading={<RoutineIconDisplay icon={editing.routine?.icon ?? editing.suggestion?.icon ?? "tabler:barbell"} />} close={() => setEditing(undefined)}
         actions={editing.routine && !memberId ? <button className="button button-quiet" type="button" aria-label="Compartir rutina"
-          onClick={() => { setSharingRoutine(editing.routine); setSharePin(""); setShareMessage(""); }}><Share2 size={18} /></button> : undefined}>
+          onClick={() => { setSharingRoutine(editing.routine); setSharePin(""); setShareMessage(""); }}><Share2 size={18} /></button> : undefined}
+        headerAction={editing.routine && !memberId ? <button className="button routine-record-button" type="button"
+          onClick={() => setRecordingRoutine(editing.routine)}><Dumbbell size={18} aria-hidden /> Registrar entrenamiento</button> : undefined}>
         <div className="routine-workspace-editor" ref={editor}>
         <RoutineEditor key={`${editing.routine?.id ?? editing.suggestion?.id ?? "new"}:${editing.target ?? ""}`} data={data} routine={editing.routine}
           suggestion={editing.suggestion} initialUserId={editing.target} api={api} memberId={memberId}
           onSaved={() => {}} onCancel={() => setEditing(undefined)} refresh={saved} />
         </div>
       </DashboardDialog>}
+      {recordingRoutine && <WorkoutRecordDialog key={`staff-record-${recordingRoutine.id}`} api={api} routine={recordingRoutine}
+        catalog={data.exercises} staffUid={recordingRoutine.userId} close={() => setRecordingRoutine(undefined)}
+        saved={() => setRecordingRoutine(undefined)} />}
       {sharingRoutine && <DashboardDialog title="Compartir rutina" leading={<Share2 size={20} aria-hidden />} close={() => setSharingRoutine(undefined)}>
         <form className="editor" onSubmit={async (event) => {
           event.preventDefault(); setShareBusy(true); setShareMessage("");

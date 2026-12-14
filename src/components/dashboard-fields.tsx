@@ -19,8 +19,9 @@ export function cents(value: FormDataEntryValue | null) {
   return Math.round(Number(amount.replace(",", ".")) * 100);
 }
 
-export function DashboardDialog({ title, close, children, actions, headerAction, contentClassName = "", leading }: {
-  title: string; close: () => void; children: ReactNode; actions?: ReactNode; headerAction?: ReactNode; contentClassName?: string; leading?: ReactNode;
+export function DashboardDialog({ title, close, children, actions, headerAction, contentClassName = "", variant, leading }: {
+  title: string; close: () => void; children: ReactNode; actions?: ReactNode; headerAction?: ReactNode;
+  contentClassName?: string; variant?: "crystal"; leading?: ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const heading = useId();
@@ -34,7 +35,8 @@ export function DashboardDialog({ title, close, children, actions, headerAction,
     onClick={(event) => { if (event.target === ref.current) ref.current?.querySelector<HTMLButtonElement>("[data-dialog-close]")?.click(); }}>
     <ExpandableScreen defaultExpanded lockScroll={false} layoutId={`dialog-${heading}`} animationDuration={0.32}
       onExpandChange={(expanded) => { if (!expanded) closeTimer.current = setTimeout(close, 320); }}>
-      <DialogExpandedContent title={title} heading={heading} actions={actions} headerAction={headerAction} contentClassName={contentClassName} leading={leading}>{children}</DialogExpandedContent>
+      <DialogExpandedContent title={title} heading={heading} actions={actions} headerAction={headerAction}
+        contentClassName={contentClassName} variant={variant} leading={leading}>{children}</DialogExpandedContent>
     </ExpandableScreen>
   </dialog>;
 }
@@ -48,12 +50,17 @@ export function CompactDialog({ title, close, children }: { title: string; close
   </dialog>;
 }
 
-function DialogExpandedContent({ title, heading, actions, headerAction, contentClassName, children, leading }: {
-  title: string; heading: string; actions?: ReactNode; headerAction?: ReactNode; contentClassName: string; children: ReactNode; leading?: ReactNode;
+function DialogExpandedContent({ title, heading, actions, headerAction, contentClassName, variant, children, leading }: {
+  title: string; heading: string; actions?: ReactNode; headerAction?: ReactNode; contentClassName: string; variant?: "crystal";
+  children: ReactNode; leading?: ReactNode;
 }) {
   const { collapse } = useExpandableScreen();
+  const crystal = variant === "crystal";
+  const crystalUi = contentClassName === "member-crystal-modal" ? "member-crystal-v2"
+    : contentClassName === "routine-crystal-modal" ? "routine-crystal-v2" : "crystal-v2";
   return <ExpandableScreenContent showCloseButton={false} className="dashboard-expanded-screen">
-    <div className={"dashboard-expanded-content editor admin-panel " + contentClassName} role="document">
+    <div data-ui={crystal ? crystalUi : undefined}
+      className={["dashboard-expanded-content", crystal ? "" : "editor admin-panel", contentClassName].filter(Boolean).join(" ")} role="document">
       <div className="dialog-heading"><div className="dialog-title">{leading}<h2 id={heading}>{title}</h2></div>
         <div className="dialog-heading-actions"><div className="staff-key-actions"><button data-dialog-close className="button button-quiet dialog-close" aria-label="Cerrar" type="button" onClick={collapse}><X size={19} aria-hidden /></button>{actions}</div>{headerAction}</div>
       </div>

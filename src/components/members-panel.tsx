@@ -16,6 +16,7 @@ import { useStaffApi } from "./staff-access";
 import { Filter } from "lucide-react";
 import { HaloTabs, HaloTabsList, HaloTabsTrigger } from "./ui/halo-tabs";
 import { AnalyticsLineChart } from "./ui/analytics-chart";
+import { CopyButton } from "./ui/copy-button";
 
 function expiryLabel(expiry: MemberRosterRow["paymentExpiryDate"], today: AdminData["today"]) {
   if (!expiry) return "Cuota pendiente";
@@ -100,7 +101,7 @@ export function MembersPanel({ role, data, refresh, onEnrollmentChanged, onAssig
           inputMode={/^\d+$/.test(term) && term ? "numeric" : "search"} value={term}
           placeholder="Buscar socio por nombre o PIN" onChange={(event) => { setTerm(event.target.value); setPage(1); }} />
       </label>
-      <div className="staff-key-actions">
+      <div className="member-crystal-split-actions">
         <button className="button button-secondary" type="button" onClick={() => setShowFilters(true)}>
           {filterCount ? "Filtros (" + filterCount + ")" : "Filtros"}
         </button>
@@ -269,42 +270,46 @@ function MemberDialog({ row, role, data, refresh, close, onDeleted, onAssignRout
     });
   }
 
-  return <DashboardDialog title={detail?.member.name ?? row.name} close={close}
-    leading={(detail?.member.photoUrl || row.photoUrl) ? <img className="member-dialog-avatar" src={detail?.member.photoUrl ?? row.photoUrl ?? ""} alt="" /> : undefined}>
+  return <DashboardDialog variant="crystal" contentClassName="member-crystal-modal" title={detail?.member.name ?? row.name} close={close}
+    leading={(detail?.member.photoUrl || row.photoUrl) ? <img className="member-dialog-avatar member-crystal-avatar" src={detail?.member.photoUrl ?? row.photoUrl ?? ""} alt="" /> : undefined}>
     {error && <Notice>{error}</Notice>}
     {!detail && !error && <Loading />}
     {detail && <>
-      <Notice kind="warning">{expiryLabel(detail.member.paymentExpiryDate, data.today)}</Notice>
-      <div className="editor-grid">
+      <section className="member-crystal-membership" aria-label="Estado de la cuota">
+        <div><span>Estado de la cuota</span><strong>{expiryLabel(detail.member.paymentExpiryDate, data.today)}</strong></div>
+        <div className="member-crystal-progress"><span style={{ width: expiryProgress(detail.member.paymentExpiryDate, data.today) }} /></div>
+      </section>
+      <div className="member-crystal-bento">
         <p><strong>Edad</strong> {detail.member.age ?? "Sin dato"}{detail.member.age && !detail.member.birthYear ? " (registro anterior)" : ""}</p>
         <p><strong>Género</strong> {detail.member.gender ?? "Sin dato"}</p>
+        <p><strong>Código personal</strong> {detail.member.homeCode ?? "Sin código"}
+          {detail.member.homeCode && <CopyButton value={detail.member.homeCode} aria-label="Copiar código personal" title="Copiar código personal" />}</p>
       </div>
       <div className="staff-key-actions">
-      {detail.member.homeCode && <p><strong>Código personal</strong> {detail.member.homeCode}</p>}
-      {detail.canRevealPin && <button className="button button-secondary" type="button" disabled={Boolean(action)} onClick={() => {
+      <button className="button button-secondary" type="button" disabled={Boolean(action) || !detail.canRevealPin} onClick={() => {
           if (pin !== undefined) setPin(undefined);
           else void run("pin", async () => setPin((await api<{ pin: string | null }>("member-pin", { uid: row.id })).pin));
-        }}>{pin === undefined ? "Mostrar PIN" : "Ocultar PIN"}</button>}
+        }}>{detail.canRevealPin ? (pin === undefined ? "Mostrar PIN" : "Ocultar PIN") : "PIN restringido"}</button>
         <button className="button button-secondary" type="button" aria-expanded={routines} onClick={() => setRoutines(!routines)}>
           Rutinas asignadas
         </button>
       </div>
       {pin === null ? <p className="muted">PIN anterior. Administración puede asignar uno nuevo para habilitar la consulta.</p>
         : pin !== undefined && <p>PIN <strong>{pin}</strong></p>}
-      {role !== "instructor" && <form className="editor" onSubmit={changePin}>
+      {role !== "instructor" && <form className="member-crystal-pin-form" onSubmit={changePin}>
         <label>Nuevo PIN (4 a 12 dígitos)<input name="pin" inputMode="numeric" pattern="[0-9]{4,12}" minLength={4}
           maxLength={12} autoComplete="off" required /></label>
         <button className="button button-secondary" type="submit" disabled={Boolean(action)}>Cambiar PIN</button>
       </form>}
       {role !== "instructor" && <>
-        <div className="staff-key-actions">
+        <button className="button button-secondary member-crystal-edit-trigger" type="button" aria-expanded={profileOpen}
+          onClick={() => setProfileOpen(!profileOpen)}>Editar datos del socio</button>
+        <div className="member-crystal-danger-actions">
           <button className="button button-secondary" type="button" disabled={Boolean(action)} onClick={() => void run("ban", async () => {
             await api("member-ban", { uid: row.id, banned: !detail.member.banned });
             await reload();
           })}>{detail.member.banned ? "Desbanear socio" : "Banear socio"}</button>
-          <button className="button button-secondary" type="button" aria-expanded={profileOpen}
-            onClick={() => setProfileOpen(!profileOpen)}>Editar datos del socio</button>
-          <button className="button button-quiet" type="button" disabled={Boolean(action)} onClick={() => {
+          <button className="button button-quiet danger" type="button" disabled={Boolean(action)} onClick={() => {
             if (!window.confirm(`¿Dar de baja a «${detail.member.name}»? Perderá el acceso y se conservará su historial.`)) return;
             void run("archive", async () => {
               await api("member-delete", { uid: row.id });
@@ -313,7 +318,7 @@ function MemberDialog({ row, role, data, refresh, close, onDeleted, onAssignRout
           }}>Eliminar socio</button>
         </div>
         {detail.member.banned && <Notice kind="warning">Socio baneado: no puede consultar rutinas ni ejercicios.</Notice>}
-        {profileOpen && <form className="editor" onSubmit={changeProfile}>
+        {profileOpen && <form className="editor member-crystal-profile-form" onSubmit={changeProfile}>
           <MemberFields name={detail.member.name} dateOfBirth={detail.member.dateOfBirth} gender={detail.member.gender} />
           <button className="button button-secondary" type="submit" disabled={Boolean(action)}>Guardar datos</button>
         </form>}
@@ -340,12 +345,14 @@ function MemberDialog({ row, role, data, refresh, close, onDeleted, onAssignRout
             onCancel={() => setEditing(undefined)} onSaved={() => setEditing(undefined)} />
         </DashboardDialog>}
       </MemberModuleSection>}
+      <section className="member-crystal-training-card" aria-label="Registro de entrenamientos">
       <RoutineHistory key={`workout-history-${row.id}`} api={api} staffUid={row.id} users={data.users} revision={detail.routines.length}
         onAssignRoutine={role === "instructor" || role === "admin" || role === "dev" ? () => {
           close();
           onAssignRoutine(row.id);
         } : undefined} />
       <button className="button button-secondary member-history-trigger" type="button" onClick={() => { setHistoryPage(0); setHistoryOpen(true); }}>Historial del socio</button>
+      </section>
     </>}
     {training && <WorkoutRecordDialog key={training.id} api={api} routine={training} catalog={data.exercises}
       staffUid={row.id} close={() => setTraining(undefined)} saved={() => { void reload().catch((reason) => setError(errorMessage(reason))); }} />}

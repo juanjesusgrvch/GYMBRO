@@ -18,8 +18,15 @@ type StoredWorkout = WorkoutLog<Timestamp> & { routineSnapshot: Routine; lastSav
 type SeriesInput = RecordedSet & { workoutId: string; index: number };
 type LiveMeta = { alreadyActive: boolean; ownerUid: string; ownerRole: string; canEdit: boolean };
 
+function isoDate(value: unknown) {
+  if (value instanceof Timestamp) return value.toDate().toISOString();
+  if (value instanceof Date) return value.toISOString();
+  if (typeof value === "string" && Number.isFinite(Date.parse(value))) return new Date(value).toISOString();
+  throw new RequestError(409, "El entrenamiento guardado no tiene una fecha válida.");
+}
+
 function serializeWorkout({ date, updatedAt, routineSnapshot: _, lastSaveKey: _key, ...workout }: StoredWorkout): WorkoutLog {
-  return { ...workout, date: date.toDate().toISOString(), ...(updatedAt ? { updatedAt: updatedAt.toDate().toISOString() } : {}) };
+  return { ...workout, date: isoDate(date), ...(updatedAt ? { updatedAt: isoDate(updatedAt) } : {}) };
 }
 
 function activeWorkout(uid: string, routineId: string, gymId: string) {
@@ -66,6 +73,9 @@ export async function startWorkout(uid: string, routineId: string, gymId = defau
 }
 
 async function trainingData(workout: StoredWorkout, gymId: string, live?: LiveMeta): Promise<TrainingData> {
+  if (!workout.routineSnapshot?.exercises || !Array.isArray(workout.series)) {
+    throw new RequestError(409, "El entrenamiento guardado no es compatible con esta versión. Iniciá una nueva sesión.");
+  }
   const assigned = workout.routineSnapshot.exercises;
   const unique = [...new Map(assigned.map((item) => [item.baseExerciseId, item])).values()];
   const refs = unique.flatMap(({ baseExerciseId }) => exerciseRefs(baseExerciseId, gymId));
@@ -91,7 +101,9 @@ export async function workoutRecord(uid: string, workoutId: string, gymId: strin
 export async function resumeWorkout(uid: string, routineId: string, gymId: string, actorUid = uid) {
   const active = await activeWorkout(uid, routineId, gymId).get();
   if (!active.exists) return null;
-  const data = await workoutRecord(uid, active.get("workoutId"), gymId);
+  const workoutId = active.get("workoutId");
+  if (typeof workoutId !== "string" || !workoutId) return null;
+  const data = await workoutRecord(uid, workoutId, gymId);
   if (data.workout.finished) return null;
   const ownerUid = (active.get("ownerUid") ?? active.get("editorUid") ?? uid) as string;
   return trainingData(data.workout as unknown as StoredWorkout, gymId, {
