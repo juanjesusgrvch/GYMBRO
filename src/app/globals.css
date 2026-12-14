@@ -692,6 +692,16 @@ a.tile:hover, .routine-link:hover { border-color: #687046; background: var(--sur
 .dashboard-expanded-content .editor-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); }
 .dashboard-expanded-content :focus-visible { scroll-margin-block: 5rem; }
 .routine-tile-recommended .routine-tile { outline: 2px solid var(--accent); outline-offset: 2px; box-shadow: 0 0 2rem color-mix(in srgb, var(--accent) 15%, transparent); }
+.routine-tile-wrap:has(.routine-live-dot) .routine-tile,
+.routine-tile-live-wrap:has(.routine-live-dot) { outline: 2px solid var(--accent); outline-offset: 2px; box-shadow: 0 0 1.5rem color-mix(in srgb, var(--accent) 22%, transparent); }
+.routine-live-dot { position: absolute; top: .65rem; left: .65rem; width: .62rem; height: .62rem; border-radius: 50%; background: #b7ff35; box-shadow: 0 0 .45rem #b7ff35, 0 0 1rem color-mix(in srgb, #b7ff35 65%, transparent); animation: routine-live-pulse 1.8s ease-in-out infinite; z-index: 2; }
+.routine-tile-wrap, .routine-tile-live-wrap { position: relative; }
+@keyframes routine-live-pulse { 0%, 100% { opacity: .75; transform: scale(.9); } 50% { opacity: 1; transform: scale(1.12); } }
+.live-session-confirmation { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; padding: 1rem; background: rgb(4 7 12 / 68%); backdrop-filter: blur(10px); }
+.live-session-confirmation-card { width: min(100%, 400px); padding: 1.35rem; border: 1px solid color-mix(in srgb, var(--accent) 28%, var(--line)); border-radius: 1.1rem; background: linear-gradient(145deg, rgb(22 28 38 / 96%), rgb(10 14 21 / 98%)); box-shadow: 0 1.5rem 4rem rgb(0 0 0 / 45%); text-align: center; }
+.live-session-confirmation-card h2 { margin: .65rem 0 .45rem; font-size: 1.15rem; }
+.live-session-confirmation-icon { display: grid; place-items: center; width: 2rem; height: 2rem; margin: 0 auto; border: 1px solid var(--accent); border-radius: 50%; color: var(--accent); font-weight: 800; }
+.live-session-confirmation-card .dialog-actions { display: grid; gap: .55rem; margin-top: 1.1rem; }
 .routine-tile-highlight .routine-tile { outline: 3px solid var(--accent); outline-offset: 3px; box-shadow: 0 0 2.5rem color-mix(in srgb, var(--accent) 36%, transparent); }
 .routine-level-tabs { width: fit-content; max-width: 100%; background: var(--surface); color: var(--ink); }
 .routine-level-tabs [role="tab"] { color: var(--muted); }
@@ -1296,4 +1306,27 @@ a.tile:hover, .routine-link:hover { border-color: #687046; background: var(--sur
   .renewal-member-badge { display: none; }
   .renewal-selected-card > .editor > .editor-grid { grid-template-columns: minmax(0, 1fr); }
   .renewal-selected-heading .button { flex: 0 0 auto; }
+}
+
+/* Final narrow-layout overrides for the media picker. */
+@media (max-width: 767px) {
+  .media-picker-crystal { max-height: 90dvh; overflow-y: auto; overflow-x: hidden; }
+  .media-picker-crystal .exercise-media-dialog { display: flex; height: auto; flex: none; min-height: 0; overflow: visible; gap: 12px; }
+  .media-picker-crystal .exercise-media-workspace { display: flex; height: auto; flex: none; min-height: 0; flex-direction: column; overflow: visible; gap: 12px; }
+  .media-picker-crystal .exercise-media-results { display: flex; height: auto; flex: none; min-height: 0; flex-direction: column; overflow: visible; }
+  .media-picker-crystal .exercise-media-hint { max-width: 100%; margin: -.25rem 0 0; overflow: hidden; font-size: .72rem; line-height: 1.2; text-overflow: ellipsis; white-space: nowrap; }
+  .media-picker-crystal .exercise-media-tabs { gap: .35rem; }
+  .media-picker-crystal .exercise-media-tabs .button { min-height: 2.45rem; padding: .4rem .6rem; }
+  .media-picker-crystal .exercise-media-grid { display: grid; height: auto; min-height: 280px; max-height: 45dvh; flex: none; grid-template-columns: minmax(0, 1fr); gap: 10px; overflow-y: auto; padding: .2rem; }
+  .media-picker-crystal .exercise-media-option { grid-template-columns: 4.25rem minmax(0, 1fr) auto; min-height: 5.2rem; }
+  .media-picker-crystal .exercise-media-option > img, .media-picker-crystal .exercise-media-option > .exercise-media-unavailable { width: 4.25rem; height: 4.25rem; }
+  .media-picker-crystal .exercise-media-preview { order: 2; display: flex; min-height: 4rem; max-height: 5.5rem; flex-direction: row; align-items: center; justify-content: flex-start; gap: .6rem; padding: .55rem; overflow: hidden; text-align: left; }
+  .media-picker-crystal .exercise-media-preview > img, .media-picker-crystal .exercise-media-preview > .exercise-media-unavailable { width: 3rem; height: 3rem; flex: 0 0 3rem; }
+  .media-picker-crystal .exercise-media-preview-empty { min-height: 3rem; display: flex; align-items: center; justify-content: flex-start; gap: .45rem; overflow: hidden; text-align: left; }
+  .media-picker-crystal .exercise-media-preview-empty svg { width: 2.5rem; height: 2.5rem; flex: 0 0 2.5rem; }
+  .media-picker-crystal .exercise-media-preview-empty span, .media-picker-crystal .exercise-media-preview small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .media-picker-crystal .exercise-media-pagination { flex: 0 0 auto; }
+  .media-picker-crystal .exercise-media-actions { position: sticky; bottom: 0; display: flex; flex: 0 0 auto; flex-wrap: wrap; gap: .5rem; padding: 10px 0 max(.65rem, env(safe-area-inset-bottom)); border-top: 1px solid rgba(255, 255, 255, .12); background: rgba(10, 14, 17, .98); }
+  .media-picker-crystal .exercise-media-actions > span { flex-basis: 100%; min-width: 0; }
+  .media-picker-crystal .exercise-media-actions > .button { flex: 1 1 9rem; }
 }

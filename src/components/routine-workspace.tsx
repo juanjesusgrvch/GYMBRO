@@ -57,6 +57,7 @@ export function RoutineWorkspace({ data, api, refresh, memberId, initialTargetId
   const [onlineTraining, setOnlineTraining] = useState<TrainingData | null>();
   const [pendingTrainingId, setPendingTrainingId] = useState("");
   const [highlightRoutineId, setHighlightRoutineId] = useState("");
+  const [activeRoutineIds, setActiveRoutineIds] = useState<Record<string, string>>({});
   const savedJustNow = useRef(false);
   const cancelledJustNow = useRef(false);
   const editor = useRef<HTMLDivElement>(null);
@@ -101,6 +102,15 @@ export function RoutineWorkspace({ data, api, refresh, memberId, initialTargetId
       setContinueTrainingId(result?.workout.routineId ?? "");
     }).catch(() => { if (active) setOnlineTraining(null); });
     return () => { active = false; };
+  }, [api, memberId]);
+
+  useEffect(() => {
+    if (memberId) return;
+    let active = true;
+    const refreshActive = () => void api<Record<string, string>>("staff-active-workouts").then((result) => { if (active) setActiveRoutineIds(result); }).catch(() => {});
+    refreshActive();
+    const timer = window.setInterval(refreshActive, 2500);
+    return () => { active = false; window.clearInterval(timer); };
   }, [api, memberId]);
 
   function openTraining(id: string) {
@@ -229,8 +239,9 @@ export function RoutineWorkspace({ data, api, refresh, memberId, initialTargetId
         </form>
       </DashboardDialog>}
       {memberId ? data.routines.length ? <div className="routine-tile-grid">{[...data.routines].sort((a, b) => scoreRoutine(b, data.exercises, trainingPreferences) - scoreRoutine(a, data.exercises, trainingPreferences)).map((routine) =>
-        <div className={`routine-tile-wrap${!highlightRoutineId && routine.id === recommendedRoutineId ? " routine-tile-recommended" : ""}${routine.id === highlightRoutineId ? " routine-tile-highlight" : ""}`} key={routine.id} data-routine-id={routine.id}>
+        <div className={`routine-tile-wrap${!onlineTraining && !highlightRoutineId && routine.id === recommendedRoutineId ? " routine-tile-recommended" : ""}${routine.id === (onlineTraining?.workout.routineId ?? highlightRoutineId) ? " routine-tile-highlight" : ""}`} key={routine.id} data-routine-id={routine.id}>
           <button className={`routine-tile training-tone-${routineTone(routine, data.exercises)}`} type="button" onClick={() => openTraining(routine.id)}>
+            {onlineTraining?.workout.routineId === routine.id && <span className="routine-live-dot" aria-label="Entrenamiento activo" title="Entrenamiento activo" />}
             <RoutineIconDisplay icon={routine.icon} /><strong>{routine.routineName}</strong>
           </button>
           {routine.createdBy === memberId && <button className="button button-quiet routine-tile-edit" type="button"
@@ -243,6 +254,7 @@ export function RoutineWorkspace({ data, api, refresh, memberId, initialTargetId
             <div className="routine-member-cards">{user.routines.map((routine) =>
               <button className={`routine-tile training-tone-${routineTone(routine, data.exercises)}`} type="button" key={routine.id}
                 onClick={() => start({ routine })}>
+                {activeRoutineIds[user.id] === routine.id && <span className="routine-live-dot" aria-label="Entrenamiento activo" title="Entrenamiento activo" />}
                 <RoutineIconDisplay icon={routine.icon} /><strong>{routine.routineName}</strong><small>{routine.exercises.length} ejercicios</small>
               </button>)}</div>
           </details>)}
@@ -282,16 +294,18 @@ export function RoutineWorkspace({ data, api, refresh, memberId, initialTargetId
           else { sessionStorage.setItem(continueStorageKey(memberId), activeRoutine.id); setContinueTrainingId(activeRoutine.id); }
         } catch { /* Session continuity is optional when storage is unavailable. */ }
       }} saved={() => { savedJustNow.current = true; setOnlineTraining(null); setContinueTrainingId(""); setWorkoutRevision((value) => value + 1); }} />}
-    {pendingTrainingId && onlineTraining && <DashboardDialog title="Entrenamiento abierto" close={() => setPendingTrainingId("")}>
+    {pendingTrainingId && onlineTraining && <div className="live-session-confirmation" role="dialog" aria-modal="true" aria-labelledby="live-session-title"><div className="live-session-confirmation-card">
+      <span className="live-session-confirmation-icon" aria-hidden>!</span><h2 id="live-session-title">SesiÃ³n activa en curso</h2>
       <p>Ya tenés un registro de entrenamiento abierto. Debés reanudarlo o cancelarlo antes de comenzar otra rutina.</p>
       <div className="dialog-actions">
-        <button className="button button-primary" type="button" onClick={() => { setPendingTrainingId(""); openTraining(onlineTraining.workout.routineId); }}>Reanudar entrenamiento</button>
+        <button className="button button-primary" type="button" onClick={() => { setPendingTrainingId(""); openTraining(onlineTraining.workout.routineId); }}>Ir a la sesiÃ³n activa</button>
         <button className="button button-secondary" type="button" onClick={async () => {
           try { await api("workout-cancel", { routineId: onlineTraining.workout.routineId }); setOnlineTraining(null); setContinueTrainingId(""); setPendingTrainingId(""); openTraining(pendingTrainingId); }
           catch (reason) { setError(errorMessage(reason)); }
-        }}>Cancelar y registrar otro</button>
+        }}>Cerrar actual e iniciar esta</button>
+        <button className="button button-quiet" type="button" onClick={() => setPendingTrainingId("")}>Cancelar</button>
       </div>
-    </DashboardDialog>}
+    </div></div>}
     {preview && <RoutinePreview key={preview.id} data={data} api={api} suggestion={preview}
       options={suggestions?.filter(({ title }) => title === preview.title) ?? [preview]} memberId={memberId}
       close={() => setPreview(undefined)} refresh={saved} edit={(target, selected) => start({ suggestion: selected, target })}

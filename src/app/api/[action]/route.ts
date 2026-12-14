@@ -22,7 +22,7 @@ import { homeToken } from "@/server/home-access";
 import type { DateOnly } from "@/lib/models";
 import { isGoogleMapsUrl, maxReviewBackgroundBase64, prototypeRedirect } from "@/lib/reviews";
 import { reviewSettings, saveReview, saveReviewMaps } from "@/server/reviews";
-import { cancelWorkout, finishWorkout, getProgress, resumeAnyWorkout, resumeWorkout, saveSeries, saveWorkoutRecord, startWorkout, watchActiveWorkout, workoutExerciseIds, workoutHistory, workoutRecord } from "@/server/training";
+import { activeRoutineIds, cancelWorkout, finishWorkout, getProgress, resumeAnyWorkout, resumeWorkout, saveSeries, saveCollaborativeWorkoutRecord, saveWorkoutRecord, startWorkout, watchActiveWorkout, workoutExerciseIds, workoutHistory, workoutRecord } from "@/server/training";
 import { saveMemberPhoto, MAX_MEMBER_PHOTO_BYTES } from "@/server/member-photo";
 import { exerciseFavorites, setExerciseFavorite } from "@/server/exercise-favorites";
 
@@ -113,7 +113,7 @@ const staffActions = new Set([
   "admin", "member", "member-pin", "member-pin-save", "member-profile-save", "member-detail", "member-history", "member-delete", "member-ban", "members", "renew", "exercise", "exercise-delete", "exercise-media-reference",
   "routine", "routine-delete", "routine-member-preferences", "desk", "desk-day", "desk-month", "enroll-open", "enroll-pin", "enroll-close", "enroll-draft", "renewal-member",
   "review-settings", "review-save", "plans", "plan-save", "metrics", "exercise-global-catalog",
-  "staff-workout-history", "staff-workout-record", "staff-workout-save", "staff-workout-exercise-ids", "staff-workout-active", "staff-workout-start",
+  "staff-workout-history", "staff-workout-record", "staff-workout-save", "staff-workout-series", "staff-workout-finish", "staff-workout-exercise-ids", "staff-workout-active", "staff-workout-start", "staff-active-workouts",
   "developer-member-preview", "developer-member-routine-save", "exercise-media-catalog",
   "gym-qr-rotate", "gym-links", "gym-links-save",
 ]);
@@ -237,6 +237,7 @@ async function handle(request: NextRequest, action: string, input: unknown) {
         await member(uid, gymId);
         return startWorkout(uid, routineId, gymId, user.uid, role === "dev" ? "developer" : role);
       }
+      case "staff-active-workouts": return activeRoutineIds(gymId);
       case "staff-workout-history": {
         const body = workoutHistoryInput.extend({ uid: id }).parse(input);
         await member(body.uid, gymId);
@@ -252,7 +253,17 @@ async function handle(request: NextRequest, action: string, input: unknown) {
       case "staff-workout-save": {
         const body = workoutSaveInput.extend({ uid: id }).parse(input);
         await member(body.uid, gymId);
-        return saveWorkoutRecord(body.uid, body, gymId, true, user.uid);
+        return saveCollaborativeWorkoutRecord(body.uid, body, gymId);
+      }
+      case "staff-workout-series": {
+        const body = z.object({ uid: id }).merge(seriesInput).parse(input);
+        await member(body.uid, gymId);
+        return saveSeries(body.uid, body, gymId, user.uid);
+      }
+      case "staff-workout-finish": {
+        const body = z.object({ uid: id, workoutId: id }).parse(input);
+        await member(body.uid, gymId);
+        return finishWorkout(body.uid, body.workoutId, gymId, user.uid);
       }
       case "admin": return adminOverview(gymId, role);
       case "gym-qr-rotate": return rotateGymQr(gymId, z.object({ previous: qrKeyInput }).parse(input).previous);

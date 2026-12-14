@@ -33,6 +33,15 @@ function activeWorkout(uid: string, routineId: string, gymId: string) {
   return gymCollection(gymId, "activeWorkouts").doc(`${uid}_${routineId}`);
 }
 
+export async function activeRoutineIds(gymId = defaultGymId): Promise<Record<string, string>> {
+  const snapshot = await gymCollection(gymId, "activeWorkouts").get();
+  return Object.fromEntries(snapshot.docs.flatMap((doc) => {
+    const userId = doc.get("userId");
+    const routineId = doc.get("routineId");
+    return typeof userId === "string" && typeof routineId === "string" ? [[userId, routineId]] : [];
+  }));
+}
+
 export async function startWorkout(uid: string, routineId: string, gymId = defaultGymId, actorUid = uid, actorRole = actorUid === uid ? "member" : "instructor"): Promise<TrainingData> {
   const store = db();
   const active = activeWorkout(uid, routineId, gymId);
@@ -224,6 +233,35 @@ export async function saveWorkoutRecord(uid: string, { workoutId, rows, revision
   });
 }
 
+export async function saveCollaborativeWorkoutRecord(uid: string, input: { workoutId: string; rows: RecordedSet[]; revision: number; saveKey: string }, gymId: string) {
+  const ref = gymCollection(gymId, "workoutLogs").doc(input.workoutId);
+  return db().runTransaction(async (tx) => {
+    const doc = await tx.get(ref);
+    const log = doc.data() as StoredWorkout | undefined;
+    if (!log || log.userId !== uid) throw new RequestError(404, "Workout not found.");
+    if (log.finished) return { ...serializeWorkout(log), alreadyFinished: true };
+    const mergedSeries = [...log.series];
+    for (const row of input.rows) {
+      if (!mergedSeries.some((set) => set.exerciseId === row.exerciseId && set.slotId === row.slotId
+        && set.variantId === row.variantId && set.weight === row.weight && set.reps === row.reps)) mergedSeries.push(row);
+    }
+    const mergedExercises = [...log.exercises];
+    for (const row of input.rows) {
+      const group = mergedExercises.find((entry) => entry.exerciseId === row.exerciseId && entry.slotId === row.slotId && entry.variantId === row.variantId);
+      const set = { weight: row.weight, reps: row.reps };
+      if (group && !group.sets.some((item) => item.weight === set.weight && item.reps === set.reps)) group.sets.push(set);
+      else if (!group) mergedExercises.push({ exerciseId: row.exerciseId, variantId: row.variantId, ...(row.slotId ? { slotId: row.slotId } : {}), variantNameSnapshot: row.variantId, sets: [set] });
+    }
+    const updatedAt = Timestamp.now();
+    const fields = { series: mergedSeries, exercises: mergedExercises, finished: true, revision: Math.max(log.revision ?? 0, input.revision) + 1, lastSaveKey: input.saveKey, updatedAt };
+    tx.update(ref, fields);
+    const active = activeWorkout(uid, log.routineId, gymId);
+    const activeDoc = await tx.get(active);
+    if (activeDoc.get("workoutId") === input.workoutId) tx.delete(active);
+    return serializeWorkout({ ...log, ...fields });
+  });
+}
+
 function progressRef(uid: string, exerciseId: string, variantId: string, gymId: string) {
   return gymCollection(gymId, "users").doc(uid).collection("variantProgress").doc(`${exerciseId}_${variantId}`);
 }
@@ -261,7 +299,7 @@ export async function getProgress(
   };
 }
 
-export async function saveSeries(uid: string, input: SeriesInput, gymId = defaultGymId): Promise<WorkoutLog> {
+export async function saveSeries(uid: string, input: SeriesInput, gymId = defaultGymId, actorUid = uid): Promise<WorkoutLog> {
   const { workoutId, exerciseId, variantId, weight, reps, index, slotId } = input;
   const store = db();
   const workoutRef = gymCollection(gymId, "workoutLogs").doc(workoutId);
@@ -274,7 +312,7 @@ export async function saveSeries(uid: string, input: SeriesInput, gymId = defaul
     if (!workout || workout.userId !== uid) throw new RequestError(404, "Entrenamiento inexistente.");
     const activeDoc = await tx.get(activeWorkout(uid, workout.routineId, gymId));
     const ownerUid = (activeDoc.get("ownerUid") ?? activeDoc.get("editorUid") ?? uid) as string;
-    if (!activeDoc.exists || activeDoc.get("workoutId") !== workoutId || ownerUid !== uid) {
+    if (!activeDoc.exists || activeDoc.get("workoutId") !== workoutId || (ownerUid !== uid && actorUid === uid)) {
       throw new RequestError(409, "Esta sesiÃ³n estÃ¡ siendo registrada por otra persona. EstÃ¡s en modo observaciÃ³n.");
     }
 

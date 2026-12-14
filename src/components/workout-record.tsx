@@ -12,6 +12,7 @@ import { ExerciseOptions } from "./exercise-options";
 import { ExerciseMediaImage } from "./exercise-media-image";
 import { formatWeight, Loading, Notice } from "./shared";
 import { RoutineIconDisplay } from "./routine-icons";
+import { showPolishedToast } from "./ui/halo-toast";
 
 type DraftSet = { weight: string; reps: string; variantId: string };
 type Draft = Record<string, DraftSet[]>;
@@ -48,7 +49,7 @@ export function WorkoutRecordDialog({ api, routine, catalog, record, staffUid, c
     void api<TrainingData | null>(action, record ? { workoutId: record, uid: staffUid } : { routineId, uid: staffUid })
       .then((result) => {
         if (!current) return;
-        if (result) { setData(result); setEditing(!staffUid && !result.workout.finished); }
+        if (result) { setData(result); setEditing(!result.workout.finished); }
       }).catch((reason) => { if (current) setError(errorMessage(reason)); })
       .finally(() => { if (current) setLoading(false); });
     return () => { current = false; };
@@ -61,7 +62,7 @@ export function WorkoutRecordDialog({ api, routine, catalog, record, staffUid, c
     let active = true;
     const timer = setInterval(() => {
       void api<TrainingData | null>("staff-workout-active", { routineId, uid: staffUid })
-        .then((next) => { if (active && next) { setData(next); setLoading(false); setError(""); } }).catch(() => {});
+        .then((next) => { if (active && next) { setData((current) => current ? { ...current, live: next.live, workout: { ...current.workout, series: next.workout.series, exercises: next.workout.exercises, revision: next.workout.revision, updatedAt: next.workout.updatedAt, finished: next.workout.finished } } : next); setLoading(false); setError(""); } }).catch(() => {});
     }, 2500);
     return () => { active = false; clearInterval(timer); };
   }, [api, data?.workout.finished, editing, record, routineId, staffUid]);
@@ -71,7 +72,13 @@ export function WorkoutRecordDialog({ api, routine, catalog, record, staffUid, c
     let active = true;
     let stop = () => {};
     void openWorkoutLiveStream(staffUid, (next) => {
-      if (active) setData(next as TrainingData);
+      if (active) {
+        const live = next as TrainingData;
+        if (live.workout.finished) {
+          showPolishedToast({ title: "Entrenamiento finalizado y guardado", description: "La sesión fue cerrada desde otra vista.", duration: 4200 });
+          close();
+        } else setData((current) => current ? { ...current, live: live.live, workout: { ...current.workout, series: live.workout.series, exercises: live.workout.exercises, revision: live.workout.revision, updatedAt: live.workout.updatedAt } } : live);
+      }
     }, () => {}).then((cleanup) => {
       if (active) stop = cleanup;
       else cleanup();
@@ -91,7 +98,7 @@ export function WorkoutRecordDialog({ api, routine, catalog, record, staffUid, c
     } catch (reason) {
       if (staffUid && (reason as { status?: number })?.status === 409) {
         const live = await api<TrainingData | null>("staff-workout-active", { routineId, uid: staffUid }).catch(() => null);
-        if (live) { setData(live); setEditing(false); setError(""); }
+        if (live) { setData(live); setEditing(true); setError(""); }
         else setError(errorMessage(reason));
       } else setError(errorMessage(reason));
     }
@@ -129,7 +136,7 @@ export function WorkoutRecordDialog({ api, routine, catalog, record, staffUid, c
     close={() => { if (!busy) close(); }}>
     {loading && <Loading />}
     {error && <Notice>{error}</Notice>}
-    {staffUid && data?.live?.alreadyActive && !data.live.canEdit && <div className="workout-live-banner" role="status">
+    {staffUid && data?.live?.alreadyActive && <div className="workout-live-banner" role="status">
       <strong>En vivo · solo lectura</strong><span>El socio está entrenando «{data.routine.routineName}» desde otra sesión. Los cambios se actualizan automáticamente.</span>
     </div>}
     {error && !data && <button className="button button-secondary" type="button" onClick={() => {
