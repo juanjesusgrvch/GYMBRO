@@ -14,6 +14,7 @@
   --ink: #f6f2e9;
   --accent: #ebf86b;
   --accent-text: #1b2007;
+}
 .machine-public-page[data-ui="machine-public-crystal"] { min-height: 100dvh; padding: 1.25rem clamp(1rem, 4vw, 4rem) 4rem; color: #fff; background: radial-gradient(700px 280px at 12% 0%, rgba(183, 255, 0, .08), transparent 70%), radial-gradient(600px 260px at 88% 0%, rgba(213, 174, 82, .08), transparent 72%), #0b0d10; }
 .machine-public-page[data-ui="machine-public-crystal"] .machine-public-header { max-width: 980px; margin: 0 auto; color: #fff; }
 .machine-public-page[data-ui="machine-public-crystal"] .brand-icon { display: inline-flex; width: 2.35rem; height: 2.35rem; align-items: center; justify-content: center; border: 1px solid rgba(183, 255, 0, .3); border-radius: .7rem; color: #b7ff00; background: rgba(255, 255, 255, .06); }
