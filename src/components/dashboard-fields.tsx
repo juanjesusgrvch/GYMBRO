@@ -26,15 +26,19 @@ export function DashboardDialog({ title, close, children, actions, headerAction,
   const ref = useRef<HTMLDialogElement>(null);
   const heading = useId();
   const closeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const isSelectInteraction = (target: EventTarget | null) => target instanceof HTMLElement
+    && Boolean(target.closest('[data-slot="halo-select-content"], [data-slot="select-content"], .halo-select-content, [role="listbox"], [role="option"]'));
   useEffect(() => {
     if (ref.current && !ref.current.open) ref.current.showModal();
     return () => { if (closeTimer.current) clearTimeout(closeTimer.current); };
   }, []);
   return <dialog className="dashboard-dialog" ref={ref} aria-labelledby={heading}
     onCancel={(event) => { event.stopPropagation(); event.preventDefault(); ref.current?.querySelector<HTMLButtonElement>("[data-dialog-close]")?.click(); }}
+    onPointerDown={(event) => { if (isSelectInteraction(event.target)) event.stopPropagation(); }}
+    onMouseDown={(event) => { if (isSelectInteraction(event.target)) event.stopPropagation(); }}
     onClick={(event) => {
       const target = event.target as HTMLElement;
-      if (target.closest('[data-slot="halo-select-content"], [data-slot="select-content"]')) return;
+      if (isSelectInteraction(target)) return;
       if (event.target === ref.current) ref.current?.querySelector<HTMLButtonElement>("[data-dialog-close]")?.click();
     }}>
     <ExpandableScreen defaultExpanded lockScroll={false} layoutId={`dialog-${heading}`} animationDuration={0.32}

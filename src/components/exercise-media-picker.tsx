@@ -54,9 +54,10 @@ function Thumbnail({ id, src, alt, className = "" }: { id?: string; src?: string
   return <ExerciseMediaImage referenceId={id} src={src} alt={alt} className={className} />;
 }
 
-export function ExerciseMediaPicker({ exercise, initialVariantId, api, refresh, scope = "global" }: {
+export function ExerciseMediaPicker({ exercise, initialVariantId, api, refresh, scope = "global", draftMode = false, onMediaAssigned }: {
   exercise: CatalogExercise; initialVariantId?: string; api: typeof request; refresh: () => Promise<void>;
-  scope?: "gym" | "global";
+  scope?: "gym" | "global"; draftMode?: boolean;
+  onMediaAssigned?: (variantId: string, media: Pick<ExerciseMediaReference, "id" | "iconUrl" | "mediaType">) => void;
 }) {
   const [open, setOpen] = useState(false);
   const [references, setReferences] = useState<ExerciseMediaReference[]>();
@@ -115,7 +116,8 @@ export function ExerciseMediaPicker({ exercise, initialVariantId, api, refresh, 
     setBusy(true);
     setError("");
     try {
-      await api("exercise-media-reference", { id: exercise.id, variantId: variant.variantId, referenceId: selected.id, scope });
+      if (draftMode) onMediaAssigned?.(variant.variantId, selected);
+      else await api("exercise-media-reference", { id: exercise.id, variantId: variant.variantId, referenceId: selected.id, scope });
       setNotice(`Imagen asignada a ${variant.variantName}.`);
       setAssignedImages((previous) => ({ ...previous, [variant.variantId]: selected.id }));
       changed.current = true;

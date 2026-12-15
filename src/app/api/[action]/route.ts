@@ -77,7 +77,7 @@ const exerciseInput = z.object({
   videoUrl: z.string().max(2048).url().refine((value) => value.startsWith("https://")).nullable().optional(),
   iconUrl: z.string().max(2048).url().refine((value) => value.startsWith("https://")).nullable().optional(),
   variants: z.array(z.union([shortText.transform((variantName) => ({ variantName })),
-    z.object({ variantId: id.optional(), variantName: shortText, implement: z.string().trim().max(100).optional(), technique: z.string().trim().max(2000).optional() })])).min(1).max(20),
+    z.object({ variantId: id.optional(), variantName: shortText, implement: z.string().trim().max(100).optional(), technique: z.string().trim().max(2000).optional(), mediaReferenceId: id.optional(), iconUrl: z.string().max(2048).url().nullable().optional(), mediaType: z.enum(["gif", "image"]).optional() })])).min(1).max(20),
 });
 const routineInput = z.object({
   id: id.optional(), userId: id, editableBy: id.optional(), routineName: shortText, icon: z.enum(routineIcons).optional(),

@@ -1146,6 +1146,16 @@ a.tile:hover, .routine-link:hover { border-color: #687046; background: var(--sur
 .media-picker-crystal .exercise-media-preview > img, .media-picker-crystal .exercise-media-preview > .exercise-media-unavailable { height: 6.5rem; }
 .media-picker-crystal .exercise-media-actions { position: sticky; z-index: 2; bottom: 0; flex: 0 0 auto; padding: .65rem 0 0; background: rgba(10, 14, 17, .98); }
 .media-picker-crystal .exercise-media-actions > span { min-width: 0; overflow-wrap: anywhere; }
+@media (min-width: 768px) {
+  .media-picker-crystal { max-height: 88dvh; display: flex !important; flex-direction: column; overflow: hidden; }
+  .media-picker-crystal .exercise-media-dialog { display: flex; flex: 1; min-height: 0; flex-direction: column; overflow: hidden; }
+  .media-picker-crystal .exercise-media-workspace { display: grid; grid-template-columns: minmax(0, 1fr) 240px; gap: 16px; flex: 1; min-height: 0; overflow: hidden; }
+  .media-picker-crystal .exercise-media-results { min-width: 0; min-height: 0; overflow-y: auto; }
+  .media-picker-crystal .exercise-media-grid { grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr)); overflow-y: visible; }
+  .media-picker-crystal .exercise-media-preview { order: 0; min-width: 0; max-height: none; overflow: hidden; }
+  .media-picker-crystal .exercise-media-preview > img, .media-picker-crystal .exercise-media-preview > .exercise-media-unavailable { height: 12rem; }
+  .media-picker-crystal .exercise-media-actions { position: static; flex-shrink: 0; }
+}
 @media (max-width: 600px) {
   .exercise-general-grid, .exercise-general-variant-grid { grid-template-columns: minmax(0, 1fr); }
   .media-picker-crystal .exercise-media-grid { grid-template-columns: minmax(0, 1fr); }

@@ -17,7 +17,7 @@ type ExerciseInput = Pick<Exercise, "name" | "muscleGroup" | "iconUrl"> & { vide
   scope?: "gym" | "global";
   techniqueRecommendation: string;
   categories?: string[];
-  variants: { variantId?: string; variantName: string; implement?: string; technique?: string }[];
+  variants: { variantId?: string; variantName: string; implement?: string; technique?: string; mediaReferenceId?: string; iconUrl?: string | null; mediaType?: "gif" | "image" }[];
 };
 
 function globalExercises() {
@@ -112,7 +112,7 @@ export async function saveExercise(actor: Actor, { id, scope, variants, iconUrl,
       previousIds.some((variantId) => !provided.includes(variantId))) {
       throw new RequestError(409, "El catálogo cambió. Recargá el ejercicio antes de editarlo.");
     }
-    const details = variants.map(({ variantId, variantName, technique }) => {
+    const details = variants.map(({ variantId, variantName, technique, mediaReferenceId, iconUrl, mediaType }) => {
       const previous = current?.variants.find((variant) => variant.variantId === variantId);
       const { technique: _previousTechnique, ...previousWithoutTechnique } = previous ?? {};
       return {
@@ -120,6 +120,9 @@ export async function saveExercise(actor: Actor, { id, scope, variants, iconUrl,
       variantId: variantId ?? randomUUID(), variantName,
       ...(variants.find((entry) => entry.variantId === variantId)?.implement ? { implement: variants.find((entry) => entry.variantId === variantId)?.implement } : {}),
       ...(technique?.trim() ? { technique: technique.trim() } : {}),
+      ...(mediaReferenceId ? { mediaReferenceId } : previous?.mediaReferenceId ? { mediaReferenceId: previous.mediaReferenceId } : {}),
+      ...(iconUrl !== undefined ? { iconUrl } : previous?.iconUrl !== undefined ? { iconUrl: previous.iconUrl } : {}),
+      ...(mediaType ? { mediaType } : previous?.mediaType ? { mediaType: previous.mediaType } : {}),
       };
     });
     const existing = (ref === local ? localDoc : globalDoc).data() as StoredExercise | undefined;
@@ -197,7 +200,7 @@ export async function setGlobalExerciseMediaReference(actor: Actor, exerciseId: 
       };
       tx.set(target, entry, { merge: true });
     }
-    return { id: exerciseId, variantId, referenceId };
+    return { id: exerciseId, variantId, referenceId, updatedAt: createdAt.toMillis() };
   });
   return result;
 }

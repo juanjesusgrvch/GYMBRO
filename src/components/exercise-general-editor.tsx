@@ -10,7 +10,7 @@ import { ExerciseMediaImage } from "./exercise-media-image";
 import { ExerciseSearch } from "./routine-editor";
 import { Notice } from "./shared";
 
-type DraftVariant = { variantId?: string; variantName: string; implement: string; technique?: string };
+type DraftVariant = { variantId?: string; variantName: string; implement: string; technique?: string; mediaReferenceId?: string; iconUrl?: string | null; mediaType?: "gif" | "image" };
 
 function blank(): CatalogExercise {
   return { id: "", scope: "gym", name: "", muscleGroup: "", techniqueRecommendation: "", variants: [{ variantId: crypto.randomUUID(), variantName: "", implement: "", technique: "" }] };
@@ -64,7 +64,7 @@ function ExerciseGeneralForm({ api, role, exercise, refresh, onBack, onSaved }: 
   const [message, setMessage] = useState<{ error: boolean; text: string }>();
   const [savedId, setSavedId] = useState(exercise?.id);
   const [activeVariantId, setActiveVariantId] = useState(exercise?.variants[0]?.variantId ?? "");
-  const target = savedId ? draft : undefined;
+  const target = draft;
   const activeVariantIndex = Math.max(0, draft.variants.findIndex(({ variantId }) => variantId === activeVariantId));
   const activeVariant = draft.variants[activeVariantIndex];
 
@@ -77,11 +77,11 @@ function ExerciseGeneralForm({ api, role, exercise, refresh, onBack, onSaved }: 
     if (busy) return;
     setBusy(true); setMessage(undefined);
     try {
-      const result = await api<{ id: string }>("exercise", {
+      const result = await api<{ id: string; updatedAt?: number }>("exercise", {
         id: draft.id || undefined, scope, name: draft.name.trim(), muscleGroup: draft.muscleGroup.trim(),
         techniqueRecommendation: draft.techniqueRecommendation.trim(), videoUrl: draft.videoUrl?.trim() || null,
         categories: (draft.categories ?? []).map((item) => item.trim()).filter(Boolean),
-        variants: draft.variants.map(({ variantId, variantName, implement, technique }) => ({ variantId, variantName: variantName.trim(), ...((implement ?? "").trim() ? { implement: (implement ?? "").trim() } : {}), ...((technique ?? "").trim() ? { technique: (technique ?? "").trim() } : {}) })),
+        variants: draft.variants.map(({ variantId, variantName, implement, technique, mediaReferenceId, iconUrl, mediaType }) => ({ variantId, variantName: variantName.trim(), ...((implement ?? "").trim() ? { implement: (implement ?? "").trim() } : {}), ...((technique ?? "").trim() ? { technique: (technique ?? "").trim() } : {}), ...(mediaReferenceId ? { mediaReferenceId } : {}), ...(iconUrl ? { iconUrl } : {}), ...(mediaType ? { mediaType } : {}) })),
       });
       setSavedId(result.id); setDraft((value) => ({ ...value, id: result.id, scope }));
       await onSaved(); setMessage({ error: false, text: "Cambios guardados." });
@@ -109,7 +109,8 @@ function ExerciseGeneralForm({ api, role, exercise, refresh, onBack, onSaved }: 
             <label>Nombre de variante<input required maxLength={100} value={activeVariant.variantName} onChange={(event) => updateVariant(activeVariantIndex, { variantName: event.target.value })} /></label>
             <label>Implemento<input maxLength={100} value={activeVariant.implement ?? ""} onChange={(event) => updateVariant(activeVariantIndex, { implement: event.target.value })} placeholder="Opcional" /></label>
           </div>
-          {target && <ExerciseMediaPicker key={activeVariant.variantId} exercise={target} initialVariantId={activeVariant.variantId} api={api} refresh={refresh} scope={scope} />}
+          {target && <ExerciseMediaPicker key={activeVariant.variantId} exercise={target} initialVariantId={activeVariant.variantId} api={api} refresh={refresh} scope={scope} draftMode
+            onMediaAssigned={(variantId, media) => updateVariant(activeVariantIndex, { mediaReferenceId: media.id, iconUrl: media.iconUrl ?? null, mediaType: media.mediaType })} />}
           <label>Recomendación técnica de esta variante (opcional)<textarea rows={3} maxLength={2000} value={activeVariant.technique ?? ""} onChange={(event) => updateVariant(activeVariantIndex, { technique: event.target.value })} placeholder="Si queda vacío, se usa la recomendación general." /></label>
           {draft.variants.length > 1 && <button className="button button-quiet exercise-remove-variant" type="button" onClick={() => { const next = draft.variants.filter((_, position) => position !== activeVariantIndex); setDraft((value) => ({ ...value, variants: next })); setActiveVariantId(next[Math.max(0, activeVariantIndex - 1)]?.variantId ?? ""); }}><Trash2 size={16} /> Quitar variante</button>}
         </div>}

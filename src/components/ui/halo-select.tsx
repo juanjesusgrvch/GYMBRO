@@ -754,7 +754,7 @@ export function HaloSelectContent({
       align={align}
       alignItemWithTrigger={true}
       className={cn(
-        "max-h-72 w-(--anchor-width) min-w-(--anchor-width) rounded-xl border border-[color-mix(in_oklch,var(--border)_72%,oklch(0.88_0.06_300))] bg-popover/95",
+        "halo-select-content max-h-72 w-(--anchor-width) min-w-(--anchor-width) rounded-xl border border-[color-mix(in_oklch,var(--border)_72%,oklch(0.88_0.06_300))] bg-popover/95",
         "shadow-[0_1px_0_rgba(255,255,255,0.1)_inset,0_1px_2px_rgba(0,0,0,0.04),0_4px_14px_rgba(0,0,0,0.05)]",
         "dark:border-border/80 dark:shadow-[0_1px_0_rgba(255,255,255,0.06)_inset,0_1px_2px_rgba(0,0,0,0.35),0_4px_20px_rgba(0,0,0,0.35)]",
         "ring-1 ring-black/8 backdrop-blur-xl backdrop-saturate-150 dark:ring-white/12",
