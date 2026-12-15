@@ -46,6 +46,7 @@ export async function homeToken(code: string, pin: string) {
 
   const matches = await store.collectionGroup("users").where("homeCode", "==", normalizedCode).limit(2).get();
   const profile = matches.size === 1 ? matches.docs[0] : undefined;
+  if (profile?.get("banned") === true) throw new RequestError(403, "Esta cuenta se encuentra suspendida.");
   const gymId = typeof profile?.get("gymId") === "string" ? profile.get("gymId") as string : defaultGymId;
   const loginId = profile?.get("loginId");
   let valid = Boolean(profile && loginId && profile.get("archived") !== true);

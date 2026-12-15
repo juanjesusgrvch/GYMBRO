@@ -67,7 +67,7 @@ export function MemberProfile({ api = request, onLogout }: { api?: typeof reques
   return <>
     <button className="member-account-trigger" type="button" aria-label="Abrir cuenta del socio" title="Cuenta del socio"
       onClick={() => setOpen(true)}>{account?.photoUrl ? <img src={account.photoUrl} alt="" /> : <UserRound size={19} aria-hidden />}</button>
-    {open && <DashboardDialog title="Cuenta del socio" close={() => setOpen(false)} actions={onLogout && <button className="button button-quiet" type="button" onClick={onLogout}>Salir</button>}>
+    {open && <DashboardDialog title="Cuenta del socio" close={() => setOpen(false)} actions={onLogout && <button className="button button-quiet" type="button" onClick={onLogout}>Cerrar SesiÃ³n</button>}>
       {!account && !error && <Loading label="Cargando cuenta…" />}
       {error && <Notice>{error}</Notice>}
       {account && <form className="editor" onSubmit={(event) => void save(event)}>
@@ -82,7 +82,7 @@ export function MemberProfile({ api = request, onLogout }: { api?: typeof reques
         </div>
         <label>Nombre de usuario<input value={name} onChange={(event) => setName(event.target.value)}
           maxLength={100} autoComplete="name" required /></label>
-        <label>Fecha de nacimiento (opcional)<input type="date" max={gymDate()}
+        <label>Fecha de nacimiento (opcional)<input type="date" min={`${Number(gymDate().slice(0, 4)) - 80}${gymDate().slice(4)}`} max={gymDate()}
           value={dateOfBirth} onChange={(event) => setDateOfBirth(event.target.value)} /></label>
         <label>Código personal · no editable<input value={account.homeCode} readOnly /></label>
         <div className="member-pin-field">

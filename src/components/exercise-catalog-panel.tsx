@@ -145,14 +145,15 @@ export function ExerciseCatalogPanel({ api, exercises, users = [], memberId, act
   </section>;
 }
 
-export function ExerciseDialog({ exercise, initialVariant, users, memberId, api, close, saved, favoriteKeys, onFavorite }: {
+export function ExerciseDialog({ exercise, initialVariant, users, memberId, api, close, saved, favoriteKeys, onFavorite, publicMode, onLoginRequired }: {
   exercise: CatalogExercise; initialVariant: string; users: AdminData["users"]; memberId?: string; api: typeof request;
   close: () => void; saved: () => void;
   favoriteKeys?: Set<string>; onFavorite?: (exerciseId: string, variantId: string) => Promise<void>;
+  publicMode?: boolean; onLoginRequired?: () => void;
 }) {
   const [variantId, setVariantId] = useState(initialVariant);
   const [filterVariant, setFilterVariant] = useState(false);
-  const [tab, setTab] = useState<"history" | "info">("history");
+  const [tab, setTab] = useState<"history" | "info">(publicMode ? "info" : "history");
   const [uid, setUid] = useState(memberId ?? "");
   const [page, setPage] = useState(1);
   const [revision, setRevision] = useState(0);
@@ -176,13 +177,13 @@ export function ExerciseDialog({ exercise, initialVariant, users, memberId, api,
         <p>{variant ? variantLabel(variant) : exercise.muscleGroup}</p>
       </div>
       <div className="exercise-detail-actions">
-        {memberId && onFavorite && <button className={`button button-secondary exercise-favorite-button${isFavorite ? " is-favorite" : ""}`} type="button"
+        {(memberId || publicMode) && <button className={`button button-secondary exercise-favorite-button${isFavorite ? " is-favorite" : ""}`} type="button"
           aria-label={isFavorite ? "Quitar de favoritos" : "Agregar a favoritos"} title={isFavorite ? "Quitar de favoritos" : "Agregar a favoritos"}
-          onClick={() => void onFavorite(exercise.id, variantId)}><Star size={18} fill="currentColor" aria-hidden /></button>}
+          onClick={() => publicMode && !memberId ? onLoginRequired?.() : onFavorite && void onFavorite(exercise.id, variantId)}><Star size={18} fill="currentColor" aria-hidden /></button>}
       </div>
     </section>
     {exercise.variants.length > 1 && <ExerciseOptions exercise={exercise} value={variantId} onChange={(id) => { setVariantId(id); setPage(1); }} />}
-    <HaloTabs value={tab} onValueChange={(value) => setTab(String(value) as "history" | "info")}>
+    <HaloTabs value={tab} onValueChange={(value) => publicMode && !memberId && value === "history" ? onLoginRequired?.() : setTab(String(value) as "history" | "info")}>
       <HaloTabsList variant="outline" className="exercise-detail-tabs">
         <HaloTabsTrigger value="history">Registro del ejercicio</HaloTabsTrigger>
         <HaloTabsTrigger value="info">Información</HaloTabsTrigger>

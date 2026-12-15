@@ -86,6 +86,7 @@ export async function member(uid: string, gymId = defaultGymId): Promise<User> {
   if (typeof snapshot.get("loginId") !== "string" || snapshot.get("archived") === true) {
     throw new RequestError(403, "Esta cuenta no tiene un perfil de socio habilitado.");
   }
+  if (snapshot.get("banned") === true) throw new RequestError(403, "Esta cuenta se encuentra suspendida.");
   return { ...snapshot.data(), personId: snapshot.get("personId") ?? uid, role: "client", gymId } as User;
 }
 

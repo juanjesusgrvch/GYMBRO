@@ -15,8 +15,8 @@ import { Loading, Notice } from "./shared";
 import { useStaffApi } from "./staff-access";
 import { Filter } from "lucide-react";
 import { HaloTabs, HaloTabsList, HaloTabsTrigger } from "./ui/halo-tabs";
-import { AnalyticsLineChart } from "./ui/analytics-chart";
 import { CopyButton } from "./ui/copy-button";
+import { AnalyticsLineChart } from "./ui/analytics-chart";
 
 function expiryLabel(expiry: MemberRosterRow["paymentExpiryDate"], today: AdminData["today"]) {
   if (!expiry) return "Cuota pendiente";
@@ -35,27 +35,8 @@ function historyDate(value: string | null) {
   const date = /^\d{4}-\d{2}-\d{2}$/.test(value) ? new Date(`${value}T12:00:00-03:00`) : new Date(value);
   return Number.isFinite(date.getTime()) ? date : null;
 }
-function utcDay(date: Date) {
-  return date.toISOString().slice(0, 10);
-}
-function weekStart(date: Date) {
-  const start = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
-  const mondayOffset = (start.getUTCDay() + 6) % 7;
-  start.setUTCDate(start.getUTCDate() - mondayOffset);
-  return start;
-}
 const historyShortDate = new Intl.DateTimeFormat("es-AR", { day: "2-digit", month: "2-digit", year: "2-digit", timeZone: "America/Argentina/Buenos_Aires" });
 const historyMonth = new Intl.DateTimeFormat("es-AR", { month: "short", year: "2-digit", timeZone: "America/Argentina/Buenos_Aires" });
-function attendanceChartData(rows: MemberHistoryResult["rows"]) {
-  const dates = rows.flatMap(({ date }) => { const parsed = historyDate(date); return parsed ? [parsed] : []; });
-  const last = weekStart(dates.sort((a, b) => b.getTime() - a.getTime())[0] ?? new Date());
-  return Array.from({ length: 8 }, (_, index) => {
-    const start = new Date(last); start.setUTCDate(last.getUTCDate() - (7 - index) * 7);
-    const end = new Date(start); end.setUTCDate(start.getUTCDate() + 7);
-    const value = dates.filter((date) => date >= start && date < end).length;
-    return { date: utcDay(start), label: `Sem ${historyShortDate.format(start)}`, value };
-  });
-}
 function paymentChartData(rows: MemberHistoryResult["rows"]) {
   const dates = rows.flatMap(({ date }) => { const parsed = historyDate(date); return parsed ? [parsed] : []; });
   const last = dates.sort((a, b) => b.getTime() - a.getTime())[0] ?? new Date();
@@ -66,7 +47,24 @@ function paymentChartData(rows: MemberHistoryResult["rows"]) {
     return { date: `${key}-01`, label: historyMonth.format(month), value: matching.reduce((sum, row) => sum + (row.amountCents ?? 0), 0) / 100 };
   });
 }
-type MemberHistoryResult = { rows: { id: string; date: string | null; plan?: string | null; amountCents?: number | null }[]; page: number; next: boolean; weekly?: Record<number, number> };
+type MemberHistoryResult = { rows: { id: string; date: string | null; plan?: string | null; amountCents?: number | null }[]; page: number; next: boolean; total?: number; heatmap?: { date: string; attended: boolean }[]; weekly?: Record<number, number> };
+
+function AttendanceHeatmap({ cells }: { cells: NonNullable<MemberHistoryResult["heatmap"]> }) {
+  const dayLabels = ["L", "M", "X", "J", "V", "S", "D"];
+  return <div className="attendance-heatmap" aria-label="Calendario de asistencias de las últimas 16 semanas">
+    <div className="attendance-heatmap-days" aria-hidden="true">{dayLabels.map((label) => <span key={label}>{label}</span>)}</div>
+    <div className="attendance-heatmap-grid">
+      {Array.from({ length: 16 }, (_, week) => <div className="attendance-heatmap-week" key={week}>
+        {cells.slice(week * 7, week * 7 + 7).map((cell) => {
+          const [year, month, day] = cell.date.split("-");
+          const label = `${day}/${month}/${year} · ${cell.attended ? "Asistió" : "Sin asistencia"}`;
+          return <button className={`attendance-heatmap-cell${cell.attended ? " is-active" : ""}`} type="button" key={cell.date}
+            title={label} aria-label={label} data-tooltip={label} />;
+        })}
+      </div>)}
+    </div>
+  </div>;
+}
 
 export function MembersPanel({ role, data, refresh, onEnrollmentChanged, onAssignRoutine }: {
   role: StaffRole; data: AdminData; refresh: () => Promise<void>; onEnrollmentChanged: () => void; onAssignRoutine: (uid: string) => void;
@@ -405,12 +403,12 @@ function MemberDialog({ row, role, data, refresh, close, onDeleted, onAssignRout
         <button className="button button-quiet" type="button" onClick={() => { setHistoryFrom(""); setHistoryTo(""); setHistoryPage(0); }}>Limpiar</button></div>}
       {historyResult && historyTab === "attendance" && <section className="member-history-visuals member-history-attendance" aria-label="Resumen de asistencias">
         <div className="member-history-kpis">
-          <div><span>Total asistencias</span><strong>{historyResult.rows.length}</strong></div>
-          <div><span>Promedio semanal</span><strong>{(historyResult.rows.length / 8).toFixed(1)}</strong></div>
+          <div><span>Total asistencias</span><strong>{historyResult.total ?? historyResult.rows.length}</strong></div>
+          <div><span>Promedio semanal</span><strong>{((historyResult.total ?? historyResult.rows.length) / 16).toFixed(1)}</strong></div>
           <div><span>Última visita</span><strong>{historyDate(historyResult.rows[0]?.date) ? historyShortDate.format(historyDate(historyResult.rows[0]?.date)!) : "—"}</strong></div>
         </div>
-        <div className="member-history-chart-card"><h3>Asistencias por semana</h3>
-          <AnalyticsLineChart valueLabel="asistencias" data={attendanceChartData(historyResult.rows)} height={220} />
+        <div className="member-history-chart-card attendance-heatmap-card"><h3>Últimas 16 semanas</h3>
+          {historyResult.heatmap && <AttendanceHeatmap cells={historyResult.heatmap} />}
         </div>
       </section>}
       {historyResult && historyTab === "payments" && <section className="member-history-visuals member-history-payments" aria-label="Resumen de pagos">

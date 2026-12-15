@@ -9,6 +9,7 @@ import { db } from "./firebase";
 import { checkInUrl, gymCollection, gymQrKey, requireGym } from "./gyms";
 import { completedExerciseSets } from "@/lib/workout-sets";
 import { completedWorkouts } from "./training";
+import { routineSuggestions } from "./routine-suggestions";
 
 export async function adminOverview(gymId = defaultGymId, role: StaffRole = "dev"): Promise<AdminData> {
   const today = gymDate();
@@ -42,6 +43,27 @@ type RoutineInput = Pick<Routine, "userId" | "routineName" | "icon"> & {
   editableBy?: string;
   exercises: RoutineExerciseInput[];
 };
+
+export async function assignSuggestedRoutines(gymId: string, uid: string, preferences: RoutinePreferenceInput) {
+  const member = await gymCollection(gymId, "users").doc(uid).get();
+  if (!member.exists || typeof member.get("loginId") !== "string" || member.get("archived") === true) {
+    throw new RequestError(404, "Socio inexistente.");
+  }
+  const existing = (await gymCollection(gymId, "routines").where("userId", "==", uid).get()).docs.map((doc) => doc.data() as Routine);
+  const selectedBlocks = new Set(preferences.blocks.map(normalizeRoutineLabel));
+  const matches = routineSuggestions().filter((suggestion) => suggestion.level === preferences.level && selectedBlocks.has(normalizeRoutineLabel(suggestion.title)) ||
+    suggestion.level === preferences.level && selectedBlocks.has("core") && normalizeRoutineLabel(suggestion.title) === "core y acondicionamiento");
+  const assigned: string[] = [];
+  for (const suggestion of matches) {
+    const routineName = `${suggestion.title} · ${suggestion.level}`;
+    if (existing.some((routine) => normalizeRoutineLabel(routine.routineName) === normalizeRoutineLabel(routineName))) continue;
+    const result = await saveRoutine({ userId: uid, routineName, icon: suggestion.icon, exercises: suggestion.exercises }, gymId, { uid, member: true });
+    assigned.push(result.id);
+  }
+  return { assigned, count: assigned.length };
+}
+
+type RoutinePreferenceInput = { level: "Básico" | "Intermedio" | "Avanzado"; blocks: string[] };
 
 function firestoreSafe<T>(value: T): T {
   if (Array.isArray(value)) return value.map((entry) => firestoreSafe(entry)) as T;

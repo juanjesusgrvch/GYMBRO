@@ -1,19 +1,19 @@
 import { NextRequest, NextResponse } from "next/server";
 import { ZodError, z } from "zod";
 import { defaultGymId, gymIdPattern, qrKeyPattern, staffRole } from "@/lib/access";
-import { adminOverview, deleteRoutine, routinePreferences, saveRoutine } from "@/server/catalog";
+import { adminOverview, assignSuggestedRoutines, deleteRoutine, routinePreferences, saveRoutine } from "@/server/catalog";
 import { routineSuggestions } from "@/server/routine-suggestions";
 import { routineIcons } from "@/lib/routine-options";
 import { dashboardMember, dashboardMemberHistory, dashboardMetrics, dashboardPin, dashboardRoster, receptionDay, receptionMonth, renewalMember } from "@/server/dashboard";
 import { saveTrainingPlan, trainingPlan, trainingPlans } from "@/server/plans";
-import { gymDate } from "@/lib/rules";
+import { ageFromBirthDate, gymDate } from "@/lib/rules";
 import { deleteExercise, listExerciseMediaReferences, listGlobalExercises, saveExercise, setGlobalExerciseMediaReference } from "@/server/exercises";
 import { localExerciseMediaBatch } from "@/server/exercise-media";
 import { RequestError } from "@/server/errors";
 import { adminAuth } from "@/server/firebase";
 import { archiveMember, checkIn, home, member, memberAccount, memberAttendance, renew, saveMember, saveMemberAccount, saveTrainingPreferences, setMemberBan } from "@/server/members";
 import { closeTicket, desk, enrollmentDraft, newTicket, rememberFailedEnrollment, reservePin } from "@/server/enrollment";
-import { deleteGymLogo, gyms, MAX_GYM_LOGO_BYTES, provisionStaff, requireGym, requireQr, rotateGymQr, rotateStaffKey, saveGym, saveGymLogo, staffAccounts } from "@/server/gyms";
+import { checkInUrl, deleteGymLogo, gymQrKey, gyms, MAX_GYM_LOGO_BYTES, provisionStaff, requireGym, requireQr, rotateGymQr, rotateStaffKey, saveGym, saveGymLogo, staffAccounts } from "@/server/gyms";
 import { gymLinkKeys, gymLinkLabels, isGymLink, type GymLinkKey } from "@/lib/gym-links";
 import { gymLinks, saveGymLinks } from "@/server/gym-links";
 import { prototypes, prototypeIdPattern, removePrototype, savePrototype } from "@/server/prototypes";
@@ -25,6 +25,7 @@ import { reviewSettings, saveReview, saveReviewMaps } from "@/server/reviews";
 import { activeRoutineIds, cancelWorkout, finishWorkout, getProgress, resumeAnyWorkout, resumeWorkout, saveSeries, saveCollaborativeWorkoutRecord, saveWorkoutRecord, startWorkout, watchActiveWorkoutPersistent, workoutExerciseIds, workoutHistory, workoutRecord } from "@/server/training";
 import { saveMemberPhoto, MAX_MEMBER_PHOTO_BYTES } from "@/server/member-photo";
 import { exerciseFavorites, setExerciseFavorite } from "@/server/exercise-favorites";
+import { createMachine, deleteMachine, listMachines, machinePublic, saveMachineExercises } from "@/server/machines";
 
 export const runtime = "nodejs";
 
@@ -38,13 +39,14 @@ const qrEntryInput = z.object({ gymId: gymIdInput, qrKey: qrKeyInput });
 const amount = z.number().int().positive().max(99_999_999_999);
 const birthYear = z.number().int().refine((year) => {
   const current = Number(gymDate().slice(0, 4));
-  return year >= current - 125 && year < current;
+  return year >= current - 80 && year < current;
 });
 const age = z.number().int().min(1).max(125);
 const dateInput = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((value) => {
   const date = new Date(`${value}T00:00:00Z`);
   return Number.isFinite(date.getTime()) && date.toISOString().startsWith(value) && !value.startsWith("0000");
 }).transform((value) => value as DateOnly);
+const dateOfBirthInput = dateInput.refine((value) => ageFromBirthDate(value) <= 80, "La edad máxima permitida es de 80 años.");
 const qrPin = z.string().regex(/^\d{4}$/);
 const memberPin = z.string().regex(/^\d{4,12}$/);
 const homeCode = z.string().trim().regex(/^[A-HJ-NP-Z2-9]{8}$/i).transform((value) => value.toUpperCase());
@@ -55,15 +57,15 @@ const enrollmentFields = z.object({
   source: z.enum(["new", "prepaid"]), planId: z.string().max(80), amount: z.string().max(12), paidOn: z.string().max(10),
 });
 const enrollmentClose = enrollmentFields.extend({
-  name: shortText, dateOfBirth: dateInput,
+  name: shortText, dateOfBirth: dateOfBirthInput,
   gender: z.enum(["M", "F", "X"]), pin: memberPin, planId: id,
-  amount: z.string().trim().regex(/^\d{1,9}([.,]\d{1,2})?$/).transform((value) => Math.round(Number(value.replace(",", ".")) * 100)).pipe(amount),
+  amount: z.string().trim().regex(/^\d{1,9}$/, "Ingresá un importe entero sin puntos ni comas.").transform((value) => Number(value) * 100).pipe(amount),
   paidOn: z.union([z.literal(""), dateInput]),
 }).refine((entry) => entry.source === "new" || Boolean(entry.paidOn), { path: ["paidOn"], message: "Ingresá la fecha que abonó." });
 const exerciseIds = z.object({ exerciseId: id, variantId: id, workoutId: id });
 const memberProfile = z.object({
   id: id.optional(), loginId, pin: memberPin.optional(), name: shortText, gender: shortText.nullable(),
-  dateOfBirth: z.union([z.literal(""), dateInput]).transform((value) => value || null).optional(),
+  dateOfBirth: z.union([z.literal(""), dateOfBirthInput]).transform((value) => value || null).optional(),
   age: age.optional(), birthYear: birthYear.optional(), currentWeight: z.number().positive().max(700).nullable().default(null),
   service: shortText.optional(), promotion: shortText.nullable().optional(),
 });
@@ -115,7 +117,7 @@ const staffActions = new Set([
   "review-settings", "review-save", "plans", "plan-save", "metrics", "exercise-global-catalog",
   "staff-workout-history", "staff-workout-record", "staff-workout-save", "staff-workout-series", "staff-workout-finish", "staff-workout-exercise-ids", "staff-workout-active", "staff-workout-start", "staff-active-workouts",
   "developer-member-preview", "developer-member-routine-save", "exercise-media-catalog",
-  "gym-qr-rotate", "gym-links", "gym-links-save",
+  "gym-qr-rotate", "gym-links", "gym-links-save", "machines-list", "machine-create", "machine-delete", "machine-exercises-save",
 ]);
 
 const sessionErrors = new Set([
@@ -153,8 +155,25 @@ async function handle(request: NextRequest, action: string, input: unknown) {
     throw new RequestError(410, "Las inscripciones se abren desde Recepción.");
   }
 
+  if (action === "machine-public") {
+    const body = z.object({ gymId: gymIdInput, machineId: id }).parse(input);
+    let uid: string | undefined;
+    const header = request.headers.get("authorization");
+    if (header?.startsWith("Bearer ")) {
+      try {
+        const token = await adminAuth().verifyIdToken(header.slice(7));
+        if (token.member === true && token.gymId === body.gymId) uid = token.uid;
+      } catch { /* Public machine pages remain readable without a session. */ }
+    }
+    return machinePublic(body.gymId, body.machineId, uid);
+  }
+
   const user = await identity(request);
   let role = user.firebase.sign_in_provider === "password" ? staffRole(user) : null;
+  if (!role && user.firebase.sign_in_provider === "custom" && user.member === true) {
+    const memberGymId = user.gymId === undefined ? defaultGymId : gymIdInput.parse(user.gymId);
+    await member(user.uid, memberGymId);
+  }
 
   if (action === "exercise-media-images") {
     if (!role && user.member !== true) throw new RequestError(403, "Iniciá sesión para ver esta imagen.");
@@ -177,7 +196,7 @@ async function handle(request: NextRequest, action: string, input: unknown) {
       return saveMemberPhoto(user.uid, gymId, bytes);
     }
     const { name, pin, dateOfBirth } = z.object({ name: shortText, pin: memberPin,
-      dateOfBirth: z.union([z.literal(""), dateInput]).transform((value) => value || null).optional() }).parse(input);
+      dateOfBirth: z.union([z.literal(""), dateOfBirthInput]).transform((value) => value || null).optional() }).parse(input);
     return saveMemberAccount(user.uid, gymId, name, pin, dateOfBirth);
   }
 
@@ -212,6 +231,19 @@ async function handle(request: NextRequest, action: string, input: unknown) {
         return saveGymLogo(gymId, Buffer.from(await file.arrayBuffer()));
       }
       case "gym-logo-delete": return deleteGymLogo(gymId);
+      case "machines-list": return listMachines(gymId);
+      case "machine-create": {
+        if (role !== "dev") throw new RequestError(403, "Solo Desarrollo puede crear máquinas.");
+        return createMachine(gymId, z.object({ name: shortText }).parse(input).name);
+      }
+      case "machine-delete": {
+        if (role !== "dev") throw new RequestError(403, "Solo Desarrollo puede eliminar máquinas.");
+        return deleteMachine(gymId, z.object({ id }).parse(input).id);
+      }
+      case "machine-exercises-save": {
+        const body = z.object({ id, exerciseIds: z.array(id).max(100) }).parse(input);
+        return saveMachineExercises(gymId, body.id, body.exerciseIds);
+      }
       case "developer-member-preview": {
         const { uid } = z.object({ uid: id }).parse(input);
         return home(uid, gymId);
@@ -265,7 +297,14 @@ async function handle(request: NextRequest, action: string, input: unknown) {
         await member(body.uid, gymId);
         return finishWorkout(body.uid, body.workoutId, gymId, body.uid, role === "dev" ? "developer" : role);
       }
-      case "admin": return adminOverview(gymId, role);
+      case "admin": {
+        const overview = await adminOverview(gymId, role);
+        if (role === "admin") {
+          const qrKey = await gymQrKey(gymId);
+          return qrKey ? { ...overview, checkInUrl: checkInUrl(gymId, qrKey) } : overview;
+        }
+        return overview;
+      }
       case "gym-qr-rotate": return rotateGymQr(gymId, z.object({ previous: qrKeyInput }).parse(input).previous);
       case "gym-links": return gymLinks(gymId);
       case "gym-links-save": {
@@ -305,7 +344,7 @@ async function handle(request: NextRequest, action: string, input: unknown) {
       }
       case "member-profile-save": {
         const { uid, ...fields } = z.object({ uid: id, name: shortText,
-          dateOfBirth: z.union([z.literal(""), dateInput]).transform((value) => value || null),
+          dateOfBirth: z.union([z.literal(""), dateOfBirthInput]).transform((value) => value || null),
           gender: z.enum(["M", "F", "X"]) }).parse(input);
         const profile = await member(uid, gymId);
         return saveMember({ ...withAge(fields), id: uid, loginId: profile.loginId }, gymId);
@@ -410,6 +449,14 @@ async function handle(request: NextRequest, action: string, input: unknown) {
       level: z.enum(["Básico", "Intermedio", "Avanzado"]),
       blocks: z.array(z.enum(["Empuje", "Tracción", "Piernas", "Core", "Cardio"])).min(1).max(5),
     }).parse(input));
+    case "training-preferences-complete": {
+      const preferences = z.object({
+        level: z.enum(["Básico", "Intermedio", "Avanzado"]),
+        blocks: z.array(z.enum(["Empuje", "Tracción", "Piernas", "Core", "Cardio"])).min(1).max(5),
+      }).parse(input);
+      await saveTrainingPreferences(user.uid, gymId, preferences);
+      return assignSuggestedRoutines(gymId, user.uid, preferences);
+    }
     case "routine-preferences": return routinePreferences(gymId, user.uid);
     case "member-routine": return saveRoutine({ ...routineInput.omit({ userId: true, editableBy: true }).parse(input), userId: user.uid },
       gymId, { uid: user.uid, member: true });

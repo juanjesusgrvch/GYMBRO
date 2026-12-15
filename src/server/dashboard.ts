@@ -183,14 +183,29 @@ export async function dashboardMemberHistory(gymId: string, uid: string, kind: "
   if (to) query = query.where("date", "<", localMidnight(addCalendarDays(to, 1)));
   const result = await query.orderBy("date", "desc").offset(page * pageSize).limit(pageSize + 1).get();
   const docs = result.docs.slice(0, pageSize);
-  return kind === "attendance"
-    ? { rows: docs.flatMap((doc) => readDate(doc) ? [{ id: doc.id, date: readDate(doc)! }] : []), page, next: result.size > pageSize,
-        weekly: (await collection.where("userId", "==", uid).get()).docs.reduce((counts, doc) => {
-          const value = (doc.get("date") as Timestamp | undefined)?.toDate();
-          if (value) counts[value.getDay()] = (counts[value.getDay()] ?? 0) + 1;
-          return counts;
-        }, {} as Record<number, number>) }
-    : { rows: docs.map(payment), page, next: result.size > pageSize };
+  if (kind === "payments") return { rows: docs.map(payment), page, next: result.size > pageSize };
+  const today = gymDate();
+  const current = new Date(`${today}T12:00:00-03:00`);
+  const mondayOffset = (current.getUTCDay() + 6) % 7;
+  const week = addCalendarDays(today, -mondayOffset);
+  const heatmapStart = addCalendarDays(week, -15 * 7);
+  const heatmapEnd = addCalendarDays(week, 7);
+  const allAttendance = await collection.where("userId", "==", uid).get();
+  const attended = new Set(allAttendance.docs.flatMap((doc) => {
+    const value = (doc.get("date") as Timestamp | undefined)?.toDate();
+    return value ? [gymDate(value)] : [];
+  }));
+  const heatmap = Array.from({ length: 16 * 7 }, (_, index) => {
+    const date = addCalendarDays(heatmapStart, index);
+    return { date, attended: attended.has(date) };
+  });
+  return { rows: docs.flatMap((doc) => readDate(doc) ? [{ id: doc.id, date: readDate(doc)! }] : []), page, next: result.size > pageSize,
+    total: allAttendance.size, heatmap, heatmapStart, heatmapEnd,
+    weekly: allAttendance.docs.reduce((counts, doc) => {
+      const value = (doc.get("date") as Timestamp | undefined)?.toDate();
+      if (value) counts[value.getDay()] = (counts[value.getDay()] ?? 0) + 1;
+      return counts;
+    }, {} as Record<number, number>) };
 }
 
 export async function dashboardPin(gymId: string, uid: string) {

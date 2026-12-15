@@ -1,6 +1,6 @@
 "use client";
 
-import { Bell, ChartNoAxesColumnIncreasing, ClipboardList, Dumbbell, Pencil, Plus, Printer, QrCode, UsersRound } from "lucide-react";
+import { Bell, ChartNoAxesColumnIncreasing, ClipboardList, Dumbbell, Pencil, Plus, Printer, QrCode, Trash2, UsersRound } from "lucide-react";
 import QRCode from "qrcode";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { type StaffRole } from "@/lib/access";
@@ -10,7 +10,7 @@ import { ExerciseGeneralEditor } from "./exercise-general-editor";
 import { ExerciseMediaPicker } from "./exercise-media-picker";
 import { ExerciseMediaImage } from "./exercise-media-image";
 import { DashboardDialog } from "./dashboard-fields";
-import type { AdminData, CatalogExercise } from "@/lib/models";
+import type { AdminData, CatalogExercise, GymMachine } from "@/lib/models";
 import { Login } from "./login";
 import { DeskPanel, useDesk } from "./desk";
 import { DevConsole } from "./dev-console";
@@ -92,7 +92,7 @@ function AdminPanel({ role, initialTab, onGym }: { role: StaffRole; initialTab?:
 
   return <>
     <GradientButtonGroup activeId={tab} onChange={(id) => setTab(id as Tab)}
-      items={tabs.filter(({ id }) => (id !== "entry" || role === "dev") && (id !== "metrics" || role !== "instructor"))
+      items={tabs.filter(({ id }) => (id !== "metrics" || role !== "instructor"))
         .map(({ id, label, icon: Icon, accent }) => ({ id, label: id === "desk" && feed.overflow > 0 ? `${label} +${feed.overflow}` : label,
           icon: <Icon size={19} aria-hidden />, accent }))} />
     {error ? <><Notice>{error}</Notice><button className="button button-secondary" onClick={() => { setError(""); setAttempt(attempt + 1); }}>Reintentar</button></>
@@ -104,8 +104,8 @@ function AdminPanel({ role, initialTab, onGym }: { role: StaffRole; initialTab?:
         {tab === "exercises" && <Exercises role={role} data={data} refresh={refresh} />}
         {tab === "routines" && <Routines data={data} refresh={refresh} initialTargetId={routineTarget}
           onInitialTargetHandled={() => setRoutineTarget(undefined)} />}
-        {tab === "entry" && role === "dev" && data.checkInUrl && <GymQr gym={data.gym.name} url={data.checkInUrl}
-          onRotate={(url) => setData((previous) => previous && { ...previous, checkInUrl: url })} />}
+        {tab === "entry" && (role === "dev" || role === "admin") && data.checkInUrl && <GymQr gym={data.gym.name} url={data.checkInUrl} />}
+        {tab === "entry" && <MachinesPanel role={role} exercises={data.exercises} />}
       </>}
   </>;
 }
@@ -260,8 +260,7 @@ function Routines({ data, refresh, initialTargetId, onInitialTargetHandled }: {
     onInitialTargetHandled={onInitialTargetHandled} />;
 }
 
-function GymQr({ gym, url, onRotate }: { gym: string; url: string; onRotate: (url: string) => void }) {
-  const api = useStaffApi();
+function GymQr({ gym, url }: { gym: string; url: string }) {
   const locked = useRef(false);
   const [image, setImage] = useState<{ url: string; data: string }>();
   const [error, setError] = useState("");
@@ -269,21 +268,15 @@ function GymQr({ gym, url, onRotate }: { gym: string; url: string; onRotate: (ur
   const [busy, setBusy] = useState(false);
   const qr = image?.url === url ? image.data : "";
 
-  async function generate(rotate: boolean) {
+  async function generate() {
     if (locked.current) return;
-    if (rotate && !window.confirm("¿Regenerar el QR? El código anterior dejará de registrar ingresos.")) return;
     locked.current = true;
     setBusy(true);
     setError("");
     setNotice("");
     try {
-      let current = url;
-      if (rotate) {
-        const previous = new URL(url).searchParams.get("qr");
-        current = (await api<{ url: string }>("gym-qr-rotate", { previous })).url;
-        onRotate(current);
+      const current = url;
         setNotice("Enlace actualizado. Reemplazá el QR de la entrada.");
-      }
       setImage({ url: current, data: await QRCode.toDataURL(current, { width: 512, margin: 3 }) });
     } catch (reason) { setError(errorMessage(reason)); }
     finally { locked.current = false; setBusy(false); }
@@ -299,9 +292,39 @@ function GymQr({ gym, url, onRotate }: { gym: string; url: string; onRotate: (ur
     {notice && <Notice kind="success">{notice}</Notice>}
     {qr && <img className="qr-image" src={qr} height={244} width={244} alt={`Código QR de asistencia de ${gym}`} />}
     <div className="staff-key-actions entry-tools">
-      <button className="button button-primary" type="button" disabled={busy} onClick={() => void generate(false)}>Generar QR</button>
-      <button className="button button-secondary" type="button" disabled={busy} onClick={() => void generate(true)}>Regenerar QR</button>
+      <button className="button button-primary" type="button" disabled={busy} onClick={() => void generate()}>Generar QR</button>
       {qr && <button className="button button-secondary" type="button" disabled={busy} onClick={() => window.print()}><Printer size={19} /> Imprimir QR</button>}
     </div>
+  </section>;
+}
+
+function MachinesPanel({ role, exercises }: { role: StaffRole; exercises: CatalogExercise[] }) {
+  const api = useStaffApi();
+  const [machines, setMachines] = useState<GymMachine[]>();
+  const [selected, setSelected] = useState<GymMachine>();
+  const [query, setQuery] = useState("");
+  const [name, setName] = useState("");
+  const [draft, setDraft] = useState<string[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  useEffect(() => { void api<GymMachine[]>("machines-list").then(setMachines).catch((reason) => setMessage(errorMessage(reason))); }, [api]);
+  function select(machine: GymMachine) { setSelected(machine); setDraft(machine.exerciseIds); setQuery(""); setMessage(""); }
+  async function create() {
+    if (!name.trim() || busy) return;
+    setBusy(true); try { const machine = await api<GymMachine>("machine-create", { name: name.trim() }); setMachines((items) => [...(items ?? []), machine].sort((a, b) => a.name.localeCompare(b.name, "es"))); setName(""); setMessage("Máquina creada."); } catch (reason) { setMessage(errorMessage(reason)); } finally { setBusy(false); }
+  }
+  async function save() {
+    if (!selected || busy) return;
+    setBusy(true); try { await api("machine-exercises-save", { id: selected.id, exerciseIds: draft }); setMachines((items) => items?.map((item) => item.id === selected.id ? { ...item, exerciseIds: draft } : item)); setMessage("Ejercicios guardados."); } catch (reason) { setMessage(errorMessage(reason)); } finally { setBusy(false); }
+  }
+  async function remove(machine: GymMachine) {
+    if (role !== "dev" || !window.confirm(`¿Eliminar ${machine.name}?`)) return;
+    setBusy(true); try { await api("machine-delete", { id: machine.id }); setMachines((items) => items?.filter((item) => item.id !== machine.id)); if (selected?.id === machine.id) setSelected(undefined); } catch (reason) { setMessage(errorMessage(reason)); } finally { setBusy(false); }
+  }
+  const available = exercises.filter((exercise) => !draft.includes(exercise.id) && (!query.trim() || exercise.name.toLocaleLowerCase("es").includes(query.toLocaleLowerCase("es"))));
+  return <section className="admin-panel machine-admin-panel"><div className="desk-heading"><h2>Máquinas NFC / QR</h2>{role === "dev" && <div className="machine-create-row"><input value={name} placeholder="Nombre de máquina" onChange={(event) => setName(event.target.value)} /><button className="button button-primary" type="button" disabled={busy || !name.trim()} onClick={() => void create()}><Plus size={17} /> Crear</button></div>}</div>
+    {message && <Notice kind={message.includes("guardados") || message.includes("creada") ? "success" : "error"}>{message}</Notice>}
+    {!machines ? <Loading /> : <div className="machine-admin-list">{machines.map((machine) => <article className={`machine-admin-card${selected?.id === machine.id ? " is-selected" : ""}`} key={machine.id}><button type="button" className="machine-admin-select" onClick={() => select(machine)}><strong>{machine.name}</strong><small>{machine.exerciseIds.length} ejercicios</small></button><div className="machine-admin-actions"><CopyButton value={machine.url ?? ""} aria-label="Copiar enlace de máquina" title="Copiar enlace" /><a className="button button-secondary" href={machine.url} target="_blank" rel="noreferrer" aria-label="Abrir máquina">↗</a>{role === "dev" && <button className="button button-quiet" type="button" onClick={() => void remove(machine)} aria-label="Eliminar máquina"><Trash2 size={16} /></button>}</div></article>)}</div>}
+    {selected && <div className="machine-exercise-editor"><h3>Ejercicios de {selected.name}</h3><input type="search" value={query} placeholder="Buscar ejercicio" onChange={(event) => setQuery(event.target.value)} /><div className="machine-exercise-pills">{draft.map((id) => { const exercise = exercises.find((item) => item.id === id); return <button className="button button-secondary" type="button" key={id} onClick={() => setDraft((items) => items.filter((item) => item !== id))}>{exercise?.name ?? id} ×</button>; })}</div><div className="machine-exercise-options">{available.slice(0, 12).map((exercise) => <button className="button button-quiet" type="button" key={exercise.id} onClick={() => setDraft((items) => [...items, exercise.id])}><Plus size={15} /> {exercise.name}</button>)}</div><button className="button button-primary" type="button" disabled={busy} onClick={() => void save()}>Guardar ejercicios</button></div>}
   </section>;
 }

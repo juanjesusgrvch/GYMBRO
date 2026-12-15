@@ -81,6 +81,7 @@ export async function qrToken(gymId: string, qrKey: string, pin: string) {
   });
   if (!uid) throw new RequestError(401, "Revisá tu PIN o pedí ayuda en recepción.");
   const profile = await gymCollection(gymId, "users").doc(uid).get();
+  if (profile.get("banned") === true) throw new RequestError(403, "Esta cuenta se encuentra suspendida.");
   if (!profile.exists || profile.get("archived") === true) {
     throw new RequestError(401, "Revisá tu PIN o pedí ayuda en recepción.");
   }

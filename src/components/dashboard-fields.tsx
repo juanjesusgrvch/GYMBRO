@@ -13,10 +13,10 @@ export const localDate = new Intl.DateTimeFormat("es-AR", { dateStyle: "short", 
 
 export function cents(value: FormDataEntryValue | null) {
   const amount = String(value ?? "").trim();
-  if (!/^\d{1,9}([.,]\d{1,2})?$/.test(amount) || Number(amount.replace(",", ".")) <= 0) {
+  if (!/^\d{1,9}$/.test(amount) || Number(amount) <= 0) {
     throw new Error("Ingresá un importe mayor a cero con hasta dos decimales.");
   }
-  return Math.round(Number(amount.replace(",", ".")) * 100);
+  return Number(amount) * 100;
 }
 
 export function DashboardDialog({ title, close, children, actions, headerAction, contentClassName = "", variant, leading }: {
@@ -32,7 +32,11 @@ export function DashboardDialog({ title, close, children, actions, headerAction,
   }, []);
   return <dialog className="dashboard-dialog" ref={ref} aria-labelledby={heading}
     onCancel={(event) => { event.stopPropagation(); event.preventDefault(); ref.current?.querySelector<HTMLButtonElement>("[data-dialog-close]")?.click(); }}
-    onClick={(event) => { if (event.target === ref.current) ref.current?.querySelector<HTMLButtonElement>("[data-dialog-close]")?.click(); }}>
+    onClick={(event) => {
+      const target = event.target as HTMLElement;
+      if (target.closest('[data-slot="halo-select-content"], [data-slot="select-content"]')) return;
+      if (event.target === ref.current) ref.current?.querySelector<HTMLButtonElement>("[data-dialog-close]")?.click();
+    }}>
     <ExpandableScreen defaultExpanded lockScroll={false} layoutId={`dialog-${heading}`} animationDuration={0.32}
       onExpandChange={(expanded) => { if (!expanded) closeTimer.current = setTimeout(close, 320); }}>
       <DialogExpandedContent title={title} heading={heading} actions={actions} headerAction={headerAction}
@@ -73,10 +77,12 @@ function DialogExpandedContent({ title, heading, actions, headerAction, contentC
 }
 
 export function MemberFields({ name, dateOfBirth, gender, enrollment = false }: { name?: string; dateOfBirth?: string | null; gender?: string | null; enrollment?: boolean }) {
+  const today = gymDate();
+  const maxBirthDate = `${Number(today.slice(0, 4)) - 80}${today.slice(4)}`;
   return <div className={enrollment ? "editor-grid enrollment-member-fields" : "editor-grid"}>
     <label>Nombre y apellido<input name="name" required maxLength={100} defaultValue={name} /></label>
     <div className={enrollment ? "enrollment-two-column" : "editor-grid enrollment-profile-fields"}>
-      <label>Fecha de nacimiento<input name="dateOfBirth" type="date" max={gymDate()} required={enrollment} defaultValue={dateOfBirth ?? ""} /></label>
+      <label>Fecha de nacimiento<input name="dateOfBirth" type="date" min={maxBirthDate} max={today} required={enrollment} defaultValue={dateOfBirth ?? ""} /></label>
       <HaloSelectField label="Género" name="gender" required defaultValue={gender ?? ""} placeholder="Seleccioná"
         options={[{ value: "M", label: "Masculino" }, { value: "F", label: "Femenino" }, { value: "X", label: "X" }]} />
     </div>
@@ -89,8 +95,9 @@ export function PlanFields({ plans, initialPlanId, initialAmount, enrollment = f
   return <div className={enrollment ? "enrollment-two-column" : "editor-grid"}>
     <HaloSelectField label="Plan" name="planId" value={selected} selectedLabel={chosen ? `${chosen.name} · ${chosen.days} días` : undefined} required onChange={setSelected}
       options={plans.map(({ id, name, days }) => ({ value: id, label: `${name} · ${days} días` }))} />
-    <label>Importe cobrado ($)<input key={selected} name="amount" inputMode="decimal" required maxLength={12}
-      defaultValue={selected === first && initialAmount !== undefined ? initialAmount
-        : chosen?.priceCents ? String(chosen.priceCents / 100).replace(".", ",") : ""} /></label>
+    <label>Importe cobrado ($)<input key={selected} name="amount" inputMode="numeric" pattern="[0-9]*" required maxLength={9}
+      defaultValue={selected === first && initialAmount !== undefined ? initialAmount.replace(/\D/g, "")
+        : chosen?.priceCents ? String(Math.round(chosen.priceCents / 100)) : ""}
+      onInput={(event) => { event.currentTarget.value = event.currentTarget.value.replace(/\D/g, ""); }} /></label>
   </div>;
 }

@@ -138,10 +138,15 @@ export function RoutineWorkspace({ data, api, refresh, memberId, initialTargetId
       const preferences = { level: guideLevel, blocks: guideBlocks };
       setGuideBusy(true); setGuideError("");
       try {
-        if (memberId && persistPreferences) await api("training-preferences-save", preferences);
+        const result = memberId && persistPreferences
+          ? await api<{ count: number }>("training-preferences-complete", preferences)
+          : { count: 0 };
         setTrainingPreferences(preferences);
         if (memberId) try { sessionStorage.setItem(preferenceStorageKey(memberId), JSON.stringify(preferences)); } catch { /* Optional preference. */ }
-        setGuideStep(3);
+        setGuideOpen(false);
+        await refresh();
+        setMessage(result.count ? `${result.count} ${result.count === 1 ? "rutina fue asignada" : "rutinas fueron asignadas"} a tu perfil.` : "Tus preferencias fueron guardadas.");
+        window.setTimeout(() => assignedRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }), 0);
       } catch (reason) { setGuideError(errorMessage(reason)); }
       finally { setGuideBusy(false); }
       return;
@@ -234,12 +239,12 @@ export function RoutineWorkspace({ data, api, refresh, memberId, initialTargetId
             await api("routine", { userId: target.id, editableBy: target.id, routineName: sharingRoutine.routineName, icon: sharingRoutine.icon,
               exercises: sharingRoutine.exercises.map((item) => ({ baseExerciseId: item.baseExerciseId, defaultVariantId: item.defaultVariantId,
                 targetSets: item.targetSets, restSeconds: item.restSeconds, setGoal: item.setGoal })) });
-            setShareMessage(`Rutina asignada a ${target.name}.`); setSharePin(""); await refresh();
+            setShareMessage(`Se ha compartido la rutina con ${target.name}.`); setSharePin(""); await refresh();
           } catch (reason) { setShareMessage(errorMessage(reason)); }
           finally { setShareBusy(false); }
         }}>
           <RoutineMemberPicker users={data.users} value={sharePin} api={api} onChange={setSharePin} allowPin={false} />
-          {shareMessage && <Notice>{shareMessage}</Notice>}
+          {shareMessage && <div className="routine-share-success" role="status">{shareMessage}</div>}
           <p className="muted">Se enviará una copia de «{sharingRoutine.routineName}» a ese socio.</p>
           <button className="button button-primary" type="submit" disabled={shareBusy || sharePin.length < 4}>{shareBusy ? "Asignando…" : "Asignar copia"}</button>
         </form>
@@ -334,7 +339,7 @@ export function RoutineWorkspace({ data, api, refresh, memberId, initialTargetId
     </div>}
     {guideOpen && <DashboardDialog title="Prepará tu entrenamiento" close={() => setGuideOpen(false)}
       actions={<NeumorphButton type="button" intent="default" className="gym-neumorph-primary" loading={guideBusy} disabled={guideBusy || (guideStep === 2 && !guideBlocks.length)}
-        onClick={() => void completeGuide()}>{guideStep === 1 ? "Continuar" : guideStep === 2 ? "Ver rutinas sugeridas" : "Asignar al perfil"}</NeumorphButton>}>
+        onClick={() => void completeGuide()}>{guideStep === 1 ? "Continuar" : guideStep === 2 ? "Asignar rutinas" : "Asignar al perfil"}</NeumorphButton>}>
       <div className="training-guide">
         {guideError && <Notice>{guideError}</Notice>}
         {guideStep === 1 && <ChoicePoll.Root value={guideLevel} onValueChange={(value) => setGuideLevel(String(value) as RoutineLevel)}>
