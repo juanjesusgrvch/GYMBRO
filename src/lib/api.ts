@@ -6,11 +6,11 @@ export class ApiError extends Error {
   }
 }
 
-export async function openWorkoutLiveStream(uid: string, onData: (data: unknown) => void, onError: (error: unknown) => void) {
+async function unusedWorkoutStreamHelper(uid: string, onData: (data: unknown) => void, onError: (error: unknown) => void) {
   const user = clientAuth("default").currentUser;
   if (!user) throw new ApiError(401, "IniciÃ¡ sesiÃ³n para continuar.");
   const controller = new AbortController();
-  const response = await fetch(`/api/workout-live-stream?uid=${encodeURIComponent(uid)}`, {
+  const response = await fetch(`/api/workout-active?uid=${encodeURIComponent(uid)}`, {
     headers: { Authorization: `Bearer ${await user.getIdToken()}` }, signal: controller.signal,
   });
   if (!response.ok || !response.body) throw new ApiError(response.status, "No pudimos conectar el entrenamiento en vivo.");

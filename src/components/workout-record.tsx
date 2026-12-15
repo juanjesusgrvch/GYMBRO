@@ -2,7 +2,7 @@
 
 import { Dumbbell, Minus, Plus, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { errorMessage, openWorkoutLiveStream, type api as request } from "@/lib/api";
+import { errorMessage, type api as request } from "@/lib/api";
 import { variantLabel } from "@/lib/exercise-search";
 import type { CatalogExercise, RecordedSet, Routine, RoutineExercise, TrainingData, WorkoutLog, WorkoutSet } from "@/lib/models";
 import { seriesUnit } from "@/lib/routine-options";
@@ -58,33 +58,14 @@ export function WorkoutRecordDialog({ api, routine, catalog, record, staffUid, c
   useEffect(() => {
     // El moderador puede abrir la ficha antes de que el socio empiece; en ese caso
     // seguimos consultando hasta que aparezca la instancia online.
-    if (record || editing || (data?.workout.finished ?? false) || (!staffUid && !data)) return;
+    if (record || (data?.workout.finished ?? false) || (!staffUid && !data)) return;
     let active = true;
     const timer = setInterval(() => {
       void api<TrainingData | null>(staffUid ? "staff-workout-active" : "workout-active", staffUid ? { routineId, uid: staffUid } : { routineId })
         .then((next) => { if (!active) return; if (!next) { if (data) { showPolishedToast({ title: "SesiÃ³n finalizada", description: "El entrenamiento activo fue cerrado.", duration: 4200 }); close(); } return; } setData((current) => current ? { ...current, live: next.live, workout: { ...current.workout, series: next.workout.series, exercises: next.workout.exercises, revision: next.workout.revision, updatedAt: next.workout.updatedAt, finished: next.workout.finished } } : next); setLoading(false); setError(""); }).catch(() => {});
-    }, 2500);
+    }, 1000);
     return () => { active = false; clearInterval(timer); };
-  }, [api, close, data?.workout.finished, editing, record, routineId, staffUid]);
-
-  useEffect(() => {
-    if (!staffUid || !data || data.workout.finished) return;
-    let active = true;
-    let stop = () => {};
-    void openWorkoutLiveStream(staffUid, (next) => {
-      if (active) {
-        const live = next as TrainingData;
-        if (live.workout.finished) {
-          showPolishedToast({ title: "Entrenamiento finalizado y guardado", description: "La sesión fue cerrada desde otra vista.", duration: 4200 });
-          close();
-        } else setData((current) => current ? { ...current, live: live.live, workout: { ...current.workout, series: live.workout.series, exercises: live.workout.exercises, revision: live.workout.revision, updatedAt: live.workout.updatedAt } } : live);
-      }
-    }, () => {}).then((cleanup) => {
-      if (active) stop = cleanup;
-      else cleanup();
-    }).catch(() => {});
-    return () => { active = false; stop(); };
-  }, [data?.workout.finished, data?.workout.id, staffUid]);
+  }, [api, close, data?.workout.finished, record, routineId, staffUid]);
 
   async function start() {
     if (pending.current) return;

@@ -30,8 +30,14 @@ function serializeWorkout({ date, updatedAt, routineSnapshot: _, lastSaveKey: _k
 }
 
 function activeWorkout(uid: string, routineId: string, gymId: string) {
-  return gymCollection(gymId, "activeWorkouts").doc(`${uid}_${routineId}`);
+  return gymCollection(gymId, "activeWorkouts").doc(uid);
 }
+
+export type WorkoutPatch =
+  | { type: "set-series-field"; itemId: string; seriesIndex: number; field: "weight" | "reps" | "completed"; value: number | boolean }
+  | { type: "add-series"; itemId: string }
+  | { type: "remove-series"; itemId: string; seriesIndex: number }
+  | { type: "set-variant"; itemId: string; variantId: string; implement: string };
 
 export async function activeRoutineIds(gymId = defaultGymId): Promise<Record<string, string>> {
   const snapshot = await gymCollection(gymId, "activeWorkouts").get();
@@ -79,10 +85,11 @@ export async function startWorkout(uid: string, routineId: string, gymId = defau
     }
     const next: StoredWorkout = {
       id: fresh.id, userId: uid, routineId, date: Timestamp.now(), exercises: [],
-      series: [], finished: false, revision: 0, routineSnapshot: routine,
+      series: [], finished: false, revision: 1, routineSnapshot: routine,
     };
     tx.create(fresh, next);
-    tx.set(active, { workoutId: fresh.id, ownerUid: actorUid, ownerRole: actorRole, editorUid: actorUid, userId: uid, routineId, startedByRole: actorRole });
+    tx.set(active, { workoutId: fresh.id, sessionId: fresh.id, status: "active", revision: 1, routineName: routine.routineName,
+      ownerUid: actorUid, ownerRole: actorRole, editorUid: actorUid, userId: uid, routineId, startedByRole: actorRole, updatedAt: Date.now() });
     return next;
   });
 
@@ -145,6 +152,76 @@ export async function resumeAnyWorkout(uid: string, gymId: string, actorUid = ui
     }
   }
   return null;
+}
+
+function sessionView(workout: StoredWorkout, active: FirebaseFirestore.DocumentSnapshot) {
+  const routineItems = workout.routineSnapshot.exercises;
+  return {
+    sessionId: (active.get("sessionId") as string | undefined) ?? workout.id,
+    routineId: workout.routineId, routineName: workout.routineSnapshot.routineName,
+    status: workout.finished ? "finished" : "active", revision: workout.revision ?? 1,
+    startedByRole: (active.get("startedByRole") as string | undefined) ?? "client",
+    exercises: routineItems.map((item) => {
+      const itemId = item.slotId ?? item.baseExerciseId;
+      const rows = workout.series.filter((set) => set.exerciseId === item.baseExerciseId && set.slotId === item.slotId);
+      return { itemId, exerciseId: item.baseExerciseId, variantId: rows[0]?.variantId ?? item.defaultVariantId,
+        implement: rows[0]?.variantId ?? item.defaultVariantId,
+        series: rows.map((set, index) => ({ id: `${itemId}-${index}`, weight: set.weight, reps: set.reps, completed: true })) };
+    }),
+    updatedAt: typeof workout.updatedAt === "string" ? Date.parse(workout.updatedAt) : Date.now(),
+  };
+}
+
+export async function activeWorkoutState(uid: string, gymId: string, sinceRevision?: number) {
+  const activeRef = activeWorkout(uid, "", gymId);
+  const activeDoc = await activeRef.get();
+  if (!activeDoc.exists || activeDoc.get("status") === "finished") return { active: null, lastClosed: activeDoc.exists ? sessionView((await gymCollection(gymId, "workoutLogs").doc(activeDoc.get("workoutId") as string).get()).data() as StoredWorkout, activeDoc) : null };
+  const workoutId = activeDoc.get("workoutId") as string | undefined;
+  if (!workoutId) return { active: null, lastClosed: null };
+  const workoutDoc = await gymCollection(gymId, "workoutLogs").doc(workoutId).get();
+  const workout = workoutDoc.data() as StoredWorkout | undefined;
+  if (!workout || workout.finished) return { active: null, lastClosed: null };
+  const revision = workout.revision ?? Number(activeDoc.get("revision") ?? 1);
+  if (sinceRevision === revision) return { unchanged: true, revision };
+  return { unchanged: false, active: { ...sessionView(workout, activeDoc), revision } };
+}
+
+export async function patchWorkout(uid: string, sessionId: string, op: WorkoutPatch, gymId: string, actorUid = uid) {
+  const activeRef = activeWorkout(uid, "", gymId);
+  return db().runTransaction(async (tx) => {
+    const activeDoc = await tx.get(activeRef);
+    const workoutId = activeDoc.get("workoutId") as string | undefined;
+    const ref = workoutId ? gymCollection(gymId, "workoutLogs").doc(workoutId) : null;
+    const workoutDoc = ref ? await tx.get(ref) : null;
+    const workout = workoutDoc?.data() as StoredWorkout | undefined;
+    if (!activeDoc.exists || activeDoc.get("status") === "finished" || activeDoc.get("sessionId") !== sessionId || !ref || !workout) {
+      return { alreadyFinished: true } as const;
+    }
+    if (workout.finished) return { alreadyFinished: true } as const;
+    const item = workout.routineSnapshot.exercises.find((entry) => (entry.slotId ?? entry.baseExerciseId) === op.itemId);
+    if (!item) throw new RequestError(404, "Ejercicio inexistente en la sesión.");
+    const rows = workout.series.filter((set) => set.exerciseId === item.baseExerciseId && set.slotId === item.slotId);
+    if (op.type === "set-series-field") {
+      const row = rows[op.seriesIndex];
+      if (!row) throw new RequestError(400, "Serie inexistente.");
+      if (op.field === "weight") row.weight = Number(op.value);
+      else if (op.field === "reps") row.reps = Number(op.value);
+    } else if (op.type === "add-series") {
+      workout.series.push({ exerciseId: item.baseExerciseId, ...(item.slotId ? { slotId: item.slotId } : {}), variantId: item.defaultVariantId, weight: 0, reps: 0 });
+    } else if (op.type === "remove-series") {
+      const target = workout.series.findIndex((set) => set.exerciseId === item.baseExerciseId && set.slotId === item.slotId);
+      const index = workout.series.findIndex((set, position) => set.exerciseId === item.baseExerciseId && set.slotId === item.slotId && position === target + op.seriesIndex);
+      if (index >= 0) workout.series.splice(index, 1);
+    } else {
+      for (const set of workout.series) if (set.exerciseId === item.baseExerciseId && set.slotId === item.slotId) set.variantId = op.variantId;
+    }
+    const nextRevision = (workout.revision ?? 1) + 1;
+    const updatedAt = Timestamp.now();
+    workout.revision = nextRevision; workout.updatedAt = updatedAt;
+    tx.update(ref, { series: workout.series, revision: nextRevision, updatedAt });
+    tx.update(activeRef, { revision: nextRevision, updatedAt: Date.now() });
+    return { revision: nextRevision, active: sessionView(workout, activeDoc) };
+  });
 }
 
 export async function cancelWorkout(uid: string, routineId: string, gymId: string) {
