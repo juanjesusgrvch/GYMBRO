@@ -22,7 +22,7 @@ import { homeToken } from "@/server/home-access";
 import type { DateOnly } from "@/lib/models";
 import { isGoogleMapsUrl, maxReviewBackgroundBase64, prototypeRedirect } from "@/lib/reviews";
 import { reviewSettings, saveReview, saveReviewMaps } from "@/server/reviews";
-import { activeRoutineIds, cancelWorkout, finishWorkout, getProgress, resumeAnyWorkout, resumeWorkout, saveSeries, saveCollaborativeWorkoutRecord, saveWorkoutRecord, startWorkout, watchActiveWorkout, workoutExerciseIds, workoutHistory, workoutRecord } from "@/server/training";
+import { activeRoutineIds, cancelWorkout, finishWorkout, getProgress, resumeAnyWorkout, resumeWorkout, saveSeries, saveCollaborativeWorkoutRecord, saveWorkoutRecord, startWorkout, watchActiveWorkoutPersistent, workoutExerciseIds, workoutHistory, workoutRecord } from "@/server/training";
 import { saveMemberPhoto, MAX_MEMBER_PHOTO_BYTES } from "@/server/member-photo";
 import { exerciseFavorites, setExerciseFavorite } from "@/server/exercise-favorites";
 
@@ -233,9 +233,9 @@ async function handle(request: NextRequest, action: string, input: unknown) {
         return (await resumeWorkout(uid, routineId, gymId, user.uid)) ?? resumeAnyWorkout(uid, gymId, user.uid);
       }
       case "staff-workout-start": {
-        const { uid, routineId } = z.object({ uid: id, routineId: id }).parse(input);
+        const { uid, routineId, forceReplace } = z.object({ uid: id, routineId: id, forceReplace: z.boolean().optional().default(false) }).parse(input);
         await member(uid, gymId);
-        return startWorkout(uid, routineId, gymId, user.uid, role === "dev" ? "developer" : role);
+        return startWorkout(uid, routineId, gymId, user.uid, role === "dev" ? "developer" : role, forceReplace);
       }
       case "staff-active-workouts": return activeRoutineIds(gymId);
       case "staff-workout-history": {
@@ -263,7 +263,7 @@ async function handle(request: NextRequest, action: string, input: unknown) {
       case "staff-workout-finish": {
         const body = z.object({ uid: id, workoutId: id }).parse(input);
         await member(body.uid, gymId);
-        return finishWorkout(body.uid, body.workoutId, gymId, user.uid);
+        return finishWorkout(body.uid, body.workoutId, gymId, body.uid, role === "dev" ? "developer" : role);
       }
       case "admin": return adminOverview(gymId, role);
       case "gym-qr-rotate": return rotateGymQr(gymId, z.object({ previous: qrKeyInput }).parse(input).previous);
@@ -485,9 +485,10 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     try {
       const user = await identity(request);
       const role = user.firebase.sign_in_provider === "password" ? staffRole(user) : null;
-      if (!role || !["instructor", "admin", "dev"].includes(role)) throw new RequestError(403, "Acceso exclusivo del equipo del gimnasio.");
       const uid = id.parse(request.nextUrl.searchParams.get("uid"));
-      const association = gymIdInput.safeParse(user.gymId ?? (role === "dev" ? defaultGymId : undefined));
+      const memberOwner = !role && user.uid === uid && user.member === true;
+      if (!memberOwner && (!role || !["instructor", "admin", "dev"].includes(role))) throw new RequestError(403, "Acceso exclusivo del gimnasio.");
+      const association = gymIdInput.safeParse(user.gymId ?? (role === "dev" || memberOwner ? defaultGymId : undefined));
       if (!association.success) throw new RequestError(403, "Esta cuenta no tiene un gimnasio asignado.");
       const selected = request.headers.get("x-gym-id");
       if (role !== "dev" && selected && selected !== association.data) throw new RequestError(403, "No tenÃ©s acceso a ese gimnasio.");
@@ -499,7 +500,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       const stream = new ReadableStream({
         async start(controller) {
           const send = (data: unknown) => controller.enqueue(encoder.encode(`data: ${JSON.stringify(data)}\n\n`));
-          try { unsubscribe = await watchActiveWorkout(uid, gymId, send, (error) => controller.error(error)); }
+          try { unsubscribe = watchActiveWorkoutPersistent(uid, gymId, send, (error) => controller.error(error)); }
           catch (error) { controller.error(error); }
           request.signal.addEventListener("abort", () => { unsubscribe(); controller.close(); }, { once: true });
         },

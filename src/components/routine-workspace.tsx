@@ -3,7 +3,7 @@
 import { ChevronDown, ChevronRight, Dumbbell, Pencil, Plus, Share2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { errorMessage, type api as request } from "@/lib/api";
-import type { AdminData, CatalogExercise, Routine, RoutineSuggestion, TrainingData, TrainingPreferences } from "@/lib/models";
+import type { AdminData, CatalogExercise, Routine, RoutineSuggestion, TrainingData, TrainingPreferences, WorkoutLog } from "@/lib/models";
 import { normalizeRoutineLabel, routineLevels, trainingBlocks, type RoutineLevel, type TrainingBlock } from "@/lib/routine-options";
 import { DashboardDialog } from "./dashboard-fields";
 import { ExerciseDialog } from "./exercise-catalog-panel";
@@ -25,10 +25,10 @@ type Editing = { routine?: Routine; suggestion?: RoutineSuggestion; target?: str
 const preferenceStorageKey = (uid: string) => `gympro:training-preferences:${uid}`;
 const continueStorageKey = (uid: string) => `gympro:continue-training:${uid}`;
 
-export function RoutineWorkspace({ data, api, refresh, memberId, initialTargetId, onInitialTargetHandled, initialPreferences, persistPreferences = true }: {
+export function RoutineWorkspace({ data, api, refresh, memberId, initialTargetId, onInitialTargetHandled, initialPreferences, persistPreferences = true, liveOpenRoutineId }: {
   data: RoutineData; api: typeof request; refresh: () => Promise<void>; memberId?: string;
   initialTargetId?: string; onInitialTargetHandled?: () => void;
-  initialPreferences?: TrainingPreferences; persistPreferences?: boolean;
+  initialPreferences?: TrainingPreferences; persistPreferences?: boolean; liveOpenRoutineId?: string;
 }) {
   const [editing, setEditing] = useState<Editing>();
   const [recordingRoutine, setRecordingRoutine] = useState<Routine>();
@@ -58,6 +58,7 @@ export function RoutineWorkspace({ data, api, refresh, memberId, initialTargetId
   const [pendingTrainingId, setPendingTrainingId] = useState("");
   const [highlightRoutineId, setHighlightRoutineId] = useState("");
   const [activeRoutineIds, setActiveRoutineIds] = useState<Record<string, string>>({});
+  const [workoutConflict, setWorkoutConflict] = useState<{ active: WorkoutLog; requested: Routine }>();
   const savedJustNow = useRef(false);
   const cancelledJustNow = useRef(false);
   const editor = useRef<HTMLDivElement>(null);
@@ -103,6 +104,10 @@ export function RoutineWorkspace({ data, api, refresh, memberId, initialTargetId
     }).catch(() => { if (active) setOnlineTraining(null); });
     return () => { active = false; };
   }, [api, memberId]);
+
+  useEffect(() => {
+    if (memberId && liveOpenRoutineId && data.routines.some(({ id }) => id === liveOpenRoutineId)) openTraining(liveOpenRoutineId);
+  }, [data.routines, liveOpenRoutineId, memberId]);
 
   useEffect(() => {
     if (memberId) return;
@@ -218,6 +223,7 @@ export function RoutineWorkspace({ data, api, refresh, memberId, initialTargetId
       </DashboardDialog>}
       {recordingRoutine && <WorkoutRecordDialog key={`staff-record-${recordingRoutine.id}`} api={api} routine={recordingRoutine}
         catalog={data.exercises} staffUid={recordingRoutine.userId} close={() => setRecordingRoutine(undefined)}
+        conflict={(active) => { setRecordingRoutine(undefined); setWorkoutConflict({ active, requested: recordingRoutine }); }}
         saved={() => setRecordingRoutine(undefined)} />}
       {sharingRoutine && <DashboardDialog title="Compartir rutina" leading={<Share2 size={20} aria-hidden />} close={() => setSharingRoutine(undefined)}>
         <form className="editor" onSubmit={async (event) => {
@@ -294,18 +300,26 @@ export function RoutineWorkspace({ data, api, refresh, memberId, initialTargetId
           else { sessionStorage.setItem(continueStorageKey(memberId), activeRoutine.id); setContinueTrainingId(activeRoutine.id); }
         } catch { /* Session continuity is optional when storage is unavailable. */ }
       }} saved={() => { savedJustNow.current = true; setOnlineTraining(null); setContinueTrainingId(""); setWorkoutRevision((value) => value + 1); }} />}
-    {pendingTrainingId && onlineTraining && <div className="live-session-confirmation" role="dialog" aria-modal="true" aria-labelledby="live-session-title"><div className="live-session-confirmation-card">
-      <span className="live-session-confirmation-icon" aria-hidden>!</span><h2 id="live-session-title">SesiÃ³n activa en curso</h2>
+    {workoutConflict && <div className="live-session-confirmation" role="dialog" aria-modal="true" aria-labelledby="live-session-title"><div className="live-session-confirmation-card">
+      <span className="live-session-confirmation-icon" aria-hidden>!</span><h2 id="live-session-title">Sesión activa en curso</h2>
       <p>Ya tenés un registro de entrenamiento abierto. Debés reanudarlo o cancelarlo antes de comenzar otra rutina.</p>
       <div className="dialog-actions">
-        <button className="button button-primary" type="button" onClick={() => { setPendingTrainingId(""); openTraining(onlineTraining.workout.routineId); }}>Ir a la sesiÃ³n activa</button>
-        <button className="button button-secondary" type="button" onClick={async () => {
-          try { await api("workout-cancel", { routineId: onlineTraining.workout.routineId }); setOnlineTraining(null); setContinueTrainingId(""); setPendingTrainingId(""); openTraining(pendingTrainingId); }
+        <button className="button button-primary" type="button" onClick={async () => {
+          try { await api("staff-workout-start", { uid: workoutConflict.requested.userId, routineId: workoutConflict.requested.id, forceReplace: true }); setWorkoutConflict(undefined); setRecordingRoutine(workoutConflict.requested); }
           catch (reason) { setError(errorMessage(reason)); }
         }}>Cerrar actual e iniciar esta</button>
-        <button className="button button-quiet" type="button" onClick={() => setPendingTrainingId("")}>Cancelar</button>
+        <button className="button button-secondary" type="button" onClick={() => {
+          const activeRoutine = data.routines.find(({ id }) => id === workoutConflict.active.routineId);
+          setWorkoutConflict(undefined); if (activeRoutine) setRecordingRoutine(activeRoutine);
+        }}>Ver sesión activa</button>
+        <button className="button button-quiet" type="button" onClick={() => setWorkoutConflict(undefined)}>Cancelar</button>
       </div>
     </div></div>}
+    {pendingTrainingId && onlineTraining && <DashboardDialog title="Entrenamiento abierto" close={() => setPendingTrainingId("")}>
+      <p>Ya tenÃ©s un registro de entrenamiento abierto. DebÃ©s reanudarlo o cancelarlo antes de comenzar otra rutina.</p>
+      <div className="dialog-actions"><button className="button button-primary" type="button" onClick={() => { setPendingTrainingId(""); openTraining(onlineTraining.workout.routineId); }}>Reanudar entrenamiento</button>
+        <button className="button button-secondary" type="button" onClick={async () => { try { await api("workout-cancel", { routineId: onlineTraining.workout.routineId }); setOnlineTraining(null); setContinueTrainingId(""); setPendingTrainingId(""); openTraining(pendingTrainingId); } catch (reason) { setError(errorMessage(reason)); } }}>Cancelar y registrar otro</button></div>
+    </DashboardDialog>}
     {preview && <RoutinePreview key={preview.id} data={data} api={api} suggestion={preview}
       options={suggestions?.filter(({ title }) => title === preview.title) ?? [preview]} memberId={memberId}
       close={() => setPreview(undefined)} refresh={saved} edit={(target, selected) => start({ suggestion: selected, target })}

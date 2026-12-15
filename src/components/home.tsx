@@ -8,12 +8,13 @@ import { attendanceChannel } from "@/lib/access";
 import { clientAuth } from "@/lib/firebase-client";
 import { signOut } from "firebase/auth";
 import { gymLinkKeys, gymLinkLabels, type GymLinks } from "@/lib/gym-links";
-import type { HomeData } from "@/lib/models";
+import type { HomeData, TrainingData } from "@/lib/models";
 import { RoutineWorkspace } from "./routine-workspace";
 import { ExerciseCatalogPanel } from "./exercise-catalog-panel";
 import { StaffEntry } from "./staff-entry";
 import { MemberProfile } from "./member-profile";
 import { formatDate, Loading, Notice, Shell, useSession } from "./shared";
+import { showPolishedToast } from "./ui/halo-toast";
 
 const socialIcons = { whatsapp: MessageCircle, facebook: Facebook, instagram: Instagram, tiktok: Music2, maps: MapPin };
 
@@ -108,12 +109,38 @@ function MemberHome({ sessionId, uid, gymId, mode }: { sessionId: string; uid: s
   const [tab, setTab] = useState<"routines" | "exercises">("routines");
   const [error, setError] = useState("");
   const [attempt, retry] = useState(0);
+  const [liveOpenRoutineId, setLiveOpenRoutineId] = useState("");
+  const previousLiveRoutine = useRef<string | undefined>(undefined);
   useEffect(() => {
     let active = true;
     request<HomeData>("home").then((result) => { if (active) setData(result); })
       .catch((reason) => { if (active) setError(errorMessage(reason)); });
     return () => { active = false; };
   }, [attempt, request]);
+
+  useEffect(() => {
+    if (!data) return;
+    let active = true;
+    const poll = () => void request<TrainingData | null>("workout-active-any").then((next) => {
+      if (!active) return;
+      const nextId = next?.workout.routineId ?? "";
+      const previousId = previousLiveRoutine.current;
+      if (previousId === undefined) { previousLiveRoutine.current = nextId; return; }
+      if (previousId && previousId !== nextId) {
+        const previousName = data.routines.find(({ id }) => id === previousId)?.routineName ?? "la sesión activa";
+        showPolishedToast({ title: `Tu instructor cerró la sesión de ${previousName}`, duration: 4200 });
+      }
+      if (nextId && nextId !== previousId) {
+        const routineName = data.routines.find(({ id }) => id === nextId)?.routineName ?? "tu rutina";
+        showPolishedToast({ title: `Tu instructor inició un entrenamiento activo: ${routineName}`, description: "Podés abrirlo desde este aviso.", duration: 7000,
+          action: { label: "Abrir entrenamiento", onClick: () => { setTab("routines"); setLiveOpenRoutineId(nextId); } } });
+      }
+      previousLiveRoutine.current = nextId;
+    }).catch(() => {});
+    poll();
+    const timer = window.setInterval(poll, 2500);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [data, request]);
 
   const day = data?.today;
   useEffect(() => {
@@ -183,7 +210,7 @@ function MemberHome({ sessionId, uid, gymId, mode }: { sessionId: string; uid: s
           <button type="button" aria-pressed={tab === "routines"} onClick={() => setTab("routines")}><ClipboardList size={19} /> Rutinas</button>
           <button type="button" aria-pressed={tab === "exercises"} onClick={() => setTab("exercises")}><Dumbbell size={19} /> Ejercicios</button>
         </nav>
-        {tab === "routines" ? <RoutineWorkspace api={request} memberId={uid} data={{ ...data, users: [] }}
+        {tab === "routines" ? <RoutineWorkspace api={request} memberId={uid} liveOpenRoutineId={liveOpenRoutineId} data={{ ...data, users: [] }}
           initialPreferences={data.user.trainingPreferences}
           refresh={async () => setData(await request<HomeData>("home"))} /> : <ExerciseCatalogPanel api={request} memberId={uid} exercises={data.exercises} />}
       </>}

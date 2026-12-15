@@ -28,9 +28,9 @@ export function setLabel(set: WorkoutSet) {
   return set.weight ? `${formatWeight(set.weight)} kg × ${quantity}` : quantity;
 }
 
-export function WorkoutRecordDialog({ api, routine, catalog, record, staffUid, close, saved, cancelled }: {
+export function WorkoutRecordDialog({ api, routine, catalog, record, staffUid, close, saved, cancelled, conflict }: {
   api: typeof request; routine?: Routine; catalog?: CatalogExercise[]; record?: string; staffUid?: string;
-  close: () => void; saved: () => void; cancelled?: () => void;
+  close: () => void; saved: () => void; cancelled?: () => void; conflict?: (activeWorkout: WorkoutLog) => void;
 }) {
   const [data, setData] = useState<TrainingData>();
   const [loading, setLoading] = useState(true);
@@ -58,14 +58,14 @@ export function WorkoutRecordDialog({ api, routine, catalog, record, staffUid, c
   useEffect(() => {
     // El moderador puede abrir la ficha antes de que el socio empiece; en ese caso
     // seguimos consultando hasta que aparezca la instancia online.
-    if (!staffUid || record || editing || (data?.workout.finished ?? false)) return;
+    if (record || editing || (data?.workout.finished ?? false) || (!staffUid && !data)) return;
     let active = true;
     const timer = setInterval(() => {
-      void api<TrainingData | null>("staff-workout-active", { routineId, uid: staffUid })
-        .then((next) => { if (active && next) { setData((current) => current ? { ...current, live: next.live, workout: { ...current.workout, series: next.workout.series, exercises: next.workout.exercises, revision: next.workout.revision, updatedAt: next.workout.updatedAt, finished: next.workout.finished } } : next); setLoading(false); setError(""); } }).catch(() => {});
+      void api<TrainingData | null>(staffUid ? "staff-workout-active" : "workout-active", staffUid ? { routineId, uid: staffUid } : { routineId })
+        .then((next) => { if (!active) return; if (!next) { if (data) { showPolishedToast({ title: "SesiÃ³n finalizada", description: "El entrenamiento activo fue cerrado.", duration: 4200 }); close(); } return; } setData((current) => current ? { ...current, live: next.live, workout: { ...current.workout, series: next.workout.series, exercises: next.workout.exercises, revision: next.workout.revision, updatedAt: next.workout.updatedAt, finished: next.workout.finished } } : next); setLoading(false); setError(""); }).catch(() => {});
     }, 2500);
     return () => { active = false; clearInterval(timer); };
-  }, [api, data?.workout.finished, editing, record, routineId, staffUid]);
+  }, [api, close, data?.workout.finished, editing, record, routineId, staffUid]);
 
   useEffect(() => {
     if (!staffUid || !data || data.workout.finished) return;
@@ -92,9 +92,10 @@ export function WorkoutRecordDialog({ api, routine, catalog, record, staffUid, c
     setBusy(true);
     setError("");
     try {
-      const started = await api<TrainingData>(staffUid ? "staff-workout-start" : "start", { routineId, uid: staffUid });
+      const started = await api<TrainingData | { conflict: true; activeWorkout: WorkoutLog }>(staffUid ? "staff-workout-start" : "start", { routineId, uid: staffUid });
+      if ("conflict" in started) { conflict?.(started.activeWorkout); return; }
       setData(started);
-      setEditing(!staffUid && !started.workout.finished);
+      setEditing(!started.workout.finished);
     } catch (reason) {
       if (staffUid && (reason as { status?: number })?.status === 409) {
         const live = await api<TrainingData | null>("staff-workout-active", { routineId, uid: staffUid }).catch(() => null);
@@ -137,7 +138,7 @@ export function WorkoutRecordDialog({ api, routine, catalog, record, staffUid, c
     {loading && <Loading />}
     {error && <Notice>{error}</Notice>}
     {staffUid && data?.live?.alreadyActive && <div className="workout-live-banner" role="status">
-      <strong>En vivo · solo lectura</strong><span>El socio está entrenando «{data.routine.routineName}» desde otra sesión. Los cambios se actualizan automáticamente.</span>
+      <strong>En vivo · edición colaborativa</strong><span>Los cambios del socio y del instructor se sincronizan automáticamente.</span>
     </div>}
     {error && !data && <button className="button button-secondary" type="button" onClick={() => {
       setError(""); setLoading(true); setAttempt(attempt + 1);
