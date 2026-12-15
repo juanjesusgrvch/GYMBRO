@@ -7,7 +7,6 @@ import type { CatalogExercise, ExerciseMediaReference } from "@/lib/models";
 import { DashboardDialog } from "./dashboard-fields";
 import { ExerciseMediaImage } from "./exercise-media-image";
 import { Notice } from "./shared";
-import { HaloSelectField } from "./ui/halo-select-field";
 
 const collator = new Intl.Collator("es", { sensitivity: "base" });
 const aliases: [string[], string[]][] = [
@@ -57,7 +56,7 @@ function Thumbnail({ id, src, alt, className = "" }: { id?: string; src?: string
 export function ExerciseMediaPicker({ exercise, initialVariantId, api, refresh, scope = "global", draftMode = false, onMediaAssigned }: {
   exercise: CatalogExercise; initialVariantId?: string; api: typeof request; refresh: () => Promise<void>;
   scope?: "gym" | "global"; draftMode?: boolean;
-  onMediaAssigned?: (variantId: string, media: Pick<ExerciseMediaReference, "id" | "iconUrl" | "mediaType">) => void;
+  onMediaAssigned?: (assignment: { variantId: string; referenceId: string; previewUrl?: string | null; mediaKind: "gif" | "image" }) => void;
 }) {
   const [open, setOpen] = useState(false);
   const [references, setReferences] = useState<ExerciseMediaReference[]>();
@@ -79,7 +78,6 @@ export function ExerciseMediaPicker({ exercise, initialVariantId, api, refresh, 
   const currentIsGif = variant?.mediaType === "gif" || currentReference?.endsWith("-gif");
   const variantOptions = exercise.variants.map((item) => ({ value: item.variantId,
     label: `${assignedImages[item.variantId] || item.mediaReferenceId || item.iconUrl ? "✓ " : ""}${item.variantName}${item.implement ? ` · ${item.implement}` : ""}` }));
-  const selectedVariantLabel = variantOptions.find(({ value }) => value === variantId)?.label;
 
   const indexed = useMemo(() => (references ?? []).map((item) => ({ item, text: referenceText(item) })), [references]);
   const options = useMemo(() => {
@@ -116,12 +114,13 @@ export function ExerciseMediaPicker({ exercise, initialVariantId, api, refresh, 
     setBusy(true);
     setError("");
     try {
-      if (draftMode) onMediaAssigned?.(variant.variantId, selected);
+      if (draftMode) onMediaAssigned?.({ variantId: variant.variantId, referenceId: selected.id, previewUrl: selected.iconUrl ?? null, mediaKind: selected.mediaType ?? (selected.iconUrl?.toLowerCase().includes(".gif") ? "gif" : "image") });
       else await api("exercise-media-reference", { id: exercise.id, variantId: variant.variantId, referenceId: selected.id, scope });
       setNotice(`Imagen asignada a ${variant.variantName}.`);
       setAssignedImages((previous) => ({ ...previous, [variant.variantId]: selected.id }));
       changed.current = true;
       setSelectedId("");
+      if (draftMode) setOpen(false);
     } catch (reason) {
       setError(errorMessage(reason));
     } finally {
@@ -145,9 +144,10 @@ export function ExerciseMediaPicker({ exercise, initialVariantId, api, refresh, 
     {notice && <Notice kind="success">{notice}</Notice>}
     {open && <DashboardDialog title={`Imagen · ${exercise.name}`} close={closePicker} variant="crystal" contentClassName="media-picker-crystal">
       <div className="exercise-media-dialog">
-        {exercise.variants.length > 1 && <HaloSelectField label="Aplicar vista previa a" value={variantId} selectedLabel={selectedVariantLabel}
-          onChange={(next) => { setVariantId(next); setSelectedId(""); setPage(1); }}
-          options={variantOptions} />}
+        {exercise.variants.length > 1 && <div className="exercise-media-variant-pills" aria-label="Aplicar vista previa a">
+          <span>Aplicar vista previa a</span>{exercise.variants.map((item) => <button className={item.variantId === variantId ? "is-active" : ""} type="button" key={item.variantId}
+            onClick={() => { setVariantId(item.variantId); setSelectedId(""); setPage(1); }}>{item.variantName}{item.implement ? ` · ${item.implement}` : ""}</button>)}
+        </div>}
         <label className="exercise-media-search"><Search size={18} aria-hidden />
           <input type="search" autoFocus value={query} onChange={(event) => { setQuery(event.target.value); setPage(1); setSelectedId(""); }}
             placeholder={`Buscar imágenes y GIF para ${variant?.variantName ?? exercise.name}`} aria-label="Buscar imágenes y GIF de referencia" />

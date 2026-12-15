@@ -45,6 +45,8 @@ export interface ExerciseVariant {
   primaryMuscle?: string;
   secondaryMuscles?: string[];
   categories?: string[];
+  previewUrl?: string | null;
+  mediaKind?: "gif" | "image";
 }
 
 export interface Exercise {
@@ -72,6 +74,8 @@ export interface CatalogExercise {
   createdBy?: string;
   secondaryMuscles?: string[];
   categories?: string[];
+  updatedAt?: number;
+  version?: number;
 }
 
 export interface ExerciseMediaReference {

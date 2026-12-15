@@ -9,7 +9,7 @@ import { db } from "./firebase";
 import { gymCollection } from "./gyms";
 
 type StoredExercise = Exercise & Pick<CatalogExercise, "secondaryMuscles" | "categories" | "videoUrl"> & {
-  variantIds: string[]; techniqueRecommendation: string; variantDetails?: CatalogExercise["variants"];
+  variantIds: string[]; techniqueRecommendation: string; variantDetails?: CatalogExercise["variants"]; updatedAt?: number; version?: number;
 };
 type Actor = { uid: string; role: StaffRole };
 type ExerciseInput = Pick<Exercise, "name" | "muscleGroup" | "iconUrl"> & { videoUrl?: string | null;
@@ -97,7 +97,7 @@ export async function saveExercise(actor: Actor, { id, scope, variants, iconUrl,
   if (actor.role !== "dev" && scope === "global") throw new RequestError(403, "Solo Desarrollo puede editar el catálogo general.");
   const exerciseId = id ?? randomUUID();
   const [global, local] = exerciseRefs(exerciseId, gymId);
-  await db().runTransaction(async (tx) => {
+  const result = await db().runTransaction(async (tx) => {
     const [globalDoc, localDoc] = await tx.getAll(global, local);
     const general = actor.role === "dev" && (scope === "global" || (scope === undefined && !localDoc.exists));
     const ref = general ? global : local;
@@ -126,6 +126,8 @@ export async function saveExercise(actor: Actor, { id, scope, variants, iconUrl,
       };
     });
     const existing = (ref === local ? localDoc : globalDoc).data() as StoredExercise | undefined;
+    const updatedAt = Timestamp.now();
+    const version = (existing?.version ?? 0) + 1;
     const entry: StoredExercise = {
       ...fields, id: ref.id, iconUrl: iconUrl === undefined ? existing?.iconUrl ?? null : iconUrl,
       ...(existing?.mediaReferenceId ? { mediaReferenceId: existing.mediaReferenceId } : {}),
@@ -136,11 +138,13 @@ export async function saveExercise(actor: Actor, { id, scope, variants, iconUrl,
       categories,
       createdBy: current?.createdBy ?? actor.uid,
       authorRole: existing?.authorRole ?? (actor.role === "dev" ? "developer" : actor.role),
-      createdAt: existing?.createdAt ?? Timestamp.now(),
+      createdAt: existing?.createdAt ?? updatedAt,
+      updatedAt: updatedAt.toMillis(), version,
     };
     tx.set(ref, entry);
+    return { id: exerciseId, updatedAt: entry.updatedAt, version, exercise: { ...entry, scope: ref === global ? "global" as const : "gym" as const } };
   });
-  return { id: exerciseId };
+  return result;
 }
 
 export async function setGlobalExerciseMediaReference(actor: Actor, exerciseId: string, variantId: string, referenceId: string, gymId: string, scope: "gym" | "global" = "global") {
