@@ -157,7 +157,8 @@ export function RoutineWorkspace({ data, api, refresh, memberId, initialTargetId
   }
 
   function beginRecommendedTraining() {
-    const target = continueTrainingId && data.routines.some(({ id }) => id === continueTrainingId) ? continueTrainingId : "";
+    const activeId = onlineTraining?.workout.routineId;
+    const target = activeId ?? (continueTrainingId && data.routines.some(({ id }) => id === continueTrainingId) ? continueTrainingId : "");
     if (!target) {
       assignedRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
       setHighlightRoutineId(data.routines[0]?.id ?? "");
@@ -165,7 +166,8 @@ export function RoutineWorkspace({ data, api, refresh, memberId, initialTargetId
     }
     const card = [...document.querySelectorAll<HTMLElement>("[data-routine-id]")].find((item) => item.dataset.routineId === target);
     card?.scrollIntoView({ behavior: "smooth", block: "center" });
-    if (continueTrainingId) openTraining(continueTrainingId);
+    if (activeId) openTraining(activeId);
+    else if (continueTrainingId) openTraining(continueTrainingId);
     else openTraining(target);
   }
 
@@ -320,7 +322,7 @@ export function RoutineWorkspace({ data, api, refresh, memberId, initialTargetId
         <button className="button button-quiet" type="button" onClick={() => setWorkoutConflict(undefined)}>Cancelar</button>
       </div>
     </div></div>}
-    {pendingTrainingId && onlineTraining && <DashboardDialog title="Entrenamiento abierto" close={() => setPendingTrainingId("")}>
+    {pendingTrainingId && onlineTraining && <DashboardDialog title="Entrenamiento activo" variant="crystal" contentClassName="routine-crystal-modal" close={() => setPendingTrainingId("")}>
       <p>Ya tenÃ©s un registro de entrenamiento abierto. DebÃ©s reanudarlo o cancelarlo antes de comenzar otra rutina.</p>
       <div className="dialog-actions"><button className="button button-primary" type="button" onClick={() => { setPendingTrainingId(""); openTraining(onlineTraining.workout.routineId); }}>Reanudar entrenamiento</button>
         <button className="button button-secondary" type="button" onClick={async () => { try { await api("workout-cancel", { routineId: onlineTraining.workout.routineId }); setOnlineTraining(null); setContinueTrainingId(""); setPendingTrainingId(""); openTraining(pendingTrainingId); } catch (reason) { setError(errorMessage(reason)); } }}>Cancelar y registrar otro</button></div>
@@ -334,7 +336,7 @@ export function RoutineWorkspace({ data, api, refresh, memberId, initialTargetId
         if (!trainingPreferences) { setGuideStep(1); setGuideOpen(true); }
         else beginRecommendedTraining();
       }}>
-        {data.routines.some(({ id }) => id === continueTrainingId) ? "Continuar entrenamiento" : "Empezar a entrenar"}
+        {onlineTraining || data.routines.some(({ id }) => id === continueTrainingId) ? "Continuar entrenamiento" : "Empezar a entrenar"}
       </CosmicButton>
     </div>}
     {guideOpen && <DashboardDialog title="Prepará tu entrenamiento" close={() => setGuideOpen(false)}

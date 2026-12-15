@@ -150,7 +150,7 @@ export function WorkoutRecordDialog({ api, routine, catalog, record, staffUid, c
     {plan && !editing && <>
       <WorkoutPlan routine={plan} catalog={exercises} sets={data?.workout.series} openExercise={(exercise, variantId) => setExercisePreview({ exercise, variantId })} />
     </>}
-    {editing && data && <WorkoutRows data={data} api={api} staffUid={staffUid} onBusy={setBusy}
+    {editing && data && <WorkoutRows data={data} api={api} staffUid={staffUid} onBusy={setBusy} onAutoSaved={(workout) => setData((current) => current ? { ...current, workout } : current)}
       openExercise={(exercise, variantId) => setExercisePreview({ exercise, variantId })}
       cancel={data.workout.finished ? () => setEditing(false) : cancelActive}
       onSaved={(workout) => {
@@ -213,9 +213,9 @@ function ExerciseQuickView({ exercise, variantId, close }: { exercise: CatalogEx
   </DashboardDialog>;
 }
 
-function WorkoutRows({ data, api, staffUid, onBusy, onSaved, cancel, openExercise }: {
+function WorkoutRows({ data, api, staffUid, onBusy, onSaved, onAutoSaved, cancel, openExercise }: {
   data: TrainingData; api: typeof request; staffUid?: string; onBusy: (value: boolean) => void;
-  onSaved: (workout: WorkoutLog) => void; cancel?: () => void; openExercise: (exercise: CatalogExercise, variantId: string) => void;
+  onSaved: (workout: WorkoutLog) => void; onAutoSaved: (workout: WorkoutLog) => void; cancel?: () => void; openExercise: (exercise: CatalogExercise, variantId: string) => void;
 }) {
   const workout = data.workout;
   const revision = workout.revision ?? 0;
@@ -237,15 +237,45 @@ function WorkoutRows({ data, api, staffUid, onBusy, onSaved, cancel, openExercis
   const [busy, setBusy] = useState(false);
   const lock = useRef(false);
   const saveAttempt = useRef<{ fingerprint: string; key: string }>(null);
+  const localRevision = useRef(revision);
+  const formRef = useRef<HTMLFormElement>(null);
+  const autoSaveTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const autoSave = useRef(false);
+
+  function scheduleAutoSave(delay = 250) {
+    if (autoSaveTimer.current) clearTimeout(autoSaveTimer.current);
+    autoSaveTimer.current = setTimeout(() => { autoSave.current = true; formRef.current?.requestSubmit(); }, delay);
+  }
+
+  useEffect(() => {
+    if (revision <= localRevision.current) return;
+    const focused = document.activeElement as HTMLInputElement | null;
+    const focusedKey = focused?.dataset.workoutInput;
+    const incoming: Draft = Object.fromEntries(data.routine.exercises.map((item) => {
+      const rows = workout.series.filter((set) => set.exerciseId === item.baseExerciseId && item.slotId === set.slotId)
+        .map((set) => ({ variantId: set.variantId, weight: String(set.weight), reps: String(set.reps) }));
+      return [slotKey(item), rows.length ? rows : [{ variantId: item.defaultVariantId, weight: "", reps: "" }]];
+    }));
+    if (focusedKey) {
+      const [key, indexText, field] = focusedKey.split("::");
+      const index = Number(indexText);
+      const current = draft[key]?.[index];
+      if (current && incoming[key]?.[index] && (field === "weight" || field === "reps")) incoming[key][index][field] = current[field];
+    }
+    setDraft(incoming); localRevision.current = revision;
+  }, [data.routine.exercises, draft, revision, workout.series]);
 
   function change(item: RoutineExercise, rows: DraftSet[]) {
     const next = { ...draft, [slotKey(item)]: rows };
     setDraft(next);
+    scheduleAutoSave();
     try { sessionStorage.setItem(key, JSON.stringify(next)); } catch { /* Storage may be disabled. */ }
   }
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const isAutoSave = autoSave.current;
+    autoSave.current = false;
     if (lock.current) return;
     const rows: RecordedSet[] = [];
     for (const item of data.routine.exercises) {
@@ -275,12 +305,13 @@ function WorkoutRows({ data, api, staffUid, onBusy, onSaved, cancel, openExercis
         uid: staffUid, workoutId: workout.id, revision, saveKey: saveAttempt.current.key, rows,
       });
       try { sessionStorage.removeItem(key); } catch { /* Storage may be disabled. */ }
-      onSaved(saved);
+      if (isAutoSave) onAutoSaved(saved);
+      else onSaved(saved);
     } catch (reason) { setError(errorMessage(reason)); }
     finally { lock.current = false; setBusy(false); onBusy(false); }
   }
 
-  return <form className="editor" onSubmit={save}>
+  return <form ref={formRef} className="editor" onSubmit={save}>
     {data.routine.exercises.map((item) => {
       const exercise = data.exercises.find(({ id }) => id === item.baseExerciseId);
       return exercise && <WorkoutExerciseRows key={slotKey(item)} exercise={exercise} item={item}
@@ -332,14 +363,14 @@ function WorkoutExerciseRows({ exercise, item, rows, change, busy, animate, open
       const weighted = allowsWeight(exercise, variant);
       return <div className={`workout-series-row ${weighted ? "with-weight" : "without-weight"}`} key={index}>
         <strong className="workout-series-number">Serie N° {index + 1}</strong>
-        {weighted && <label><span className="sr-only">Peso (kg)</span><input inputMode="decimal" pattern="[0-9]+([.,][0-9]+)?"
+        {weighted && <label><span className="sr-only">Peso (kg)</span><input data-workout-input={`${slotKey(item)}::${index}::weight`} inputMode="decimal" pattern="[0-9]+([.,][0-9]+)?"
           value={row.weight} onChange={(event) => update(index, { weight: event.target.value })} placeholder="Peso (kg)" /></label>}
         <div className="editor">
           <label htmlFor={`reps-${slotKey(item)}-${index}`}>{unit ? `Cantidad (${unit})` : "Repeticiones"}</label>
           <div className="workout-stepper">
             <button className="button button-secondary" type="button" aria-label={`Restar una unidad de la serie ${index + 1}`}
               onClick={() => update(index, { reps: String(Math.max(1, Number(row.reps || 1) - 1)) })}><Minus size={16} /></button>
-            <input className={repsTone(Number(row.reps), item.setGoal)} id={`reps-${slotKey(item)}-${index}`} inputMode="numeric" type="number" min="1" max="1000" step="1"
+            <input data-workout-input={`${slotKey(item)}::${index}::reps`} className={repsTone(Number(row.reps), item.setGoal)} id={`reps-${slotKey(item)}-${index}`} inputMode="numeric" type="number" min="1" max="1000" step="1"
               value={row.reps} onChange={(event) => update(index, { reps: event.target.value })} />
             <button className="button button-secondary" type="button" aria-label={`Sumar una unidad de la serie ${index + 1}`}
               onClick={() => update(index, { reps: String(Math.min(1000, Number(row.reps || 0) + 1)) })}><Plus size={16} /></button>

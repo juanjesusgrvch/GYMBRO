@@ -1,5 +1,6 @@
 import { defaultGymId, type StaffRole } from "@/lib/access";
 import { createHash, randomUUID } from "node:crypto";
+import { Timestamp } from "firebase-admin/firestore";
 import type { AdminData, CatalogExercise, Routine, RoutineExerciseInput, RoutinePreference } from "@/lib/models";
 import { gymDate } from "@/lib/rules";
 import { defaultRest, normalizeRoutineLabel } from "@/lib/routine-options";
@@ -106,10 +107,16 @@ export async function saveRoutine({ id, userId, routineName, icon, exercises, ed
   const store = db();
   const ref = gymCollection(gymId, "routines").doc(id ?? randomUUID());
   const member = gymCollection(gymId, "users").doc(userId);
+  const activeRef = gymCollection(gymId, "activeWorkouts").doc(`${userId}_${ref.id}`);
+  const workouts = gymCollection(gymId, "workoutLogs");
   const ids = [...new Set(exercises.map(({ baseExerciseId }) => baseExerciseId))];
   const refs = ids.flatMap((baseExerciseId) => exerciseRefs(baseExerciseId, gymId));
   await store.runTransaction(async (tx) => {
     const [profile, current, ...catalog] = await tx.getAll(member, ref, ...refs);
+    const activeDoc = await tx.get(activeRef);
+    const activeWorkoutRef = activeDoc.exists && typeof activeDoc.get("workoutId") === "string"
+      ? workouts.doc(activeDoc.get("workoutId") as string) : null;
+    const activeWorkoutDoc = activeWorkoutRef ? await tx.get(activeWorkoutRef) : null;
     const assigned = (current.data() as Routine | undefined)?.exercises;
     if (typeof profile.get("loginId") !== "string" || profile.get("archived") === true) {
       throw new RequestError(404, "Socio inexistente.");
@@ -168,7 +175,7 @@ export async function saveRoutine({ id, userId, routineName, icon, exercises, ed
       }
     }
     const savedIcon = icon ?? current.get("icon");
-    tx.set(ref, firestoreSafe({
+    const nextRoutine = {
       id: ref.id, userId, routineName,
       ...(savedIcon ? { icon: savedIcon } : {}),
       ...(current.exists ? (current.get("createdBy") ? { createdBy: current.get("createdBy") } : {}) : { createdBy: actor.uid }),
@@ -177,7 +184,19 @@ export async function saveRoutine({ id, userId, routineName, icon, exercises, ed
         const { createdBy: _, ...exerciseSnapshot } = resolved.get(row.baseExerciseId)!;
         return { ...row, nameSnapshot: exerciseSnapshot.name, exerciseSnapshot };
       }),
-    } satisfies Routine));
+    } satisfies Routine;
+    tx.set(ref, firestoreSafe(nextRoutine));
+    if (activeWorkoutRef && activeWorkoutDoc?.exists && activeWorkoutDoc.get("finished") !== true) {
+      const live = activeWorkoutDoc.data() as { series?: Array<{ exerciseId: string; slotId?: string; weight?: number; reps?: number }>; exercises?: unknown[]; revision?: number };
+      const liveSeries = live.series ?? [];
+      const currentKeys = new Set(rows.map((row) => `${row.baseExerciseId}/${row.slotId ?? ""}`));
+      const retainedSeries = liveSeries.filter((set) => currentKeys.has(`${set.exerciseId}/${set.slotId ?? ""}`)
+        || Number(set.weight) > 0 || Number(set.reps) > 0);
+      tx.update(activeWorkoutRef, {
+        routineSnapshot: firestoreSafe(nextRoutine), series: retainedSeries, exercises: live.exercises ?? [],
+        revision: (live.revision ?? 0) + 1, updatedAt: Timestamp.now(),
+      });
+    }
   });
   return { id: ref.id };
 }

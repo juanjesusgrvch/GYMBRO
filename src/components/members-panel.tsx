@@ -13,7 +13,7 @@ import { RoutineHistory } from "./workout-history";
 import { WorkoutRecordDialog } from "./workout-record";
 import { Loading, Notice } from "./shared";
 import { useStaffApi } from "./staff-access";
-import { Filter } from "lucide-react";
+import { Filter, Trash2 } from "lucide-react";
 import { HaloTabs, HaloTabsList, HaloTabsTrigger } from "./ui/halo-tabs";
 import { CopyButton } from "./ui/copy-button";
 import { AnalyticsLineChart } from "./ui/analytics-chart";
@@ -234,7 +234,7 @@ function MemberDialog({ row, role, data, refresh, close, onDeleted, onAssignRout
   const api = useStaffApi();
   const [detail, setDetail] = useState<MemberDetail>();
   const [page, setPage] = useState(0);
-  const [routines, setRoutines] = useState(false);
+  const [memberTab, setMemberTab] = useState<"routines" | "records" | "info">("routines");
   const [editing, setEditing] = useState<Routine>();
   const [training, setTraining] = useState<Routine>();
   const [profileOpen, setProfileOpen] = useState(false);
@@ -313,6 +313,13 @@ function MemberDialog({ row, role, data, refresh, close, onDeleted, onAssignRout
         <div><span>Estado de la cuota</span><strong>{expiryLabel(detail.member.paymentExpiryDate, data.today)}</strong></div>
         <div className="member-crystal-progress"><span style={{ width: expiryProgress(detail.member.paymentExpiryDate, data.today) }} /></div>
       </section>
+      <button className="button button-secondary member-history-trigger" type="button" onClick={() => { setHistoryPage(0); setHistoryOpen(true); }}>Historial del socio</button>
+      <nav className="member-crystal-tabs" aria-label="Secciones de la ficha">
+        <button className={memberTab === "routines" ? "is-active" : ""} type="button" onClick={() => setMemberTab("routines")}>Rutinas</button>
+        <button className={memberTab === "records" ? "is-active" : ""} type="button" onClick={() => setMemberTab("records")}>Registros</button>
+        <button className={memberTab === "info" ? "is-active" : ""} type="button" onClick={() => setMemberTab("info")}>Información</button>
+      </nav>
+      {memberTab === "info" && <div className="member-crystal-tab-panel">
       <div className="member-crystal-bento">
         <p><strong>Edad</strong> {detail.member.age ?? "Sin dato"}{detail.member.age && !detail.member.birthYear ? " (registro anterior)" : ""}</p>
         <p><strong>Género</strong> {detail.member.gender ?? "Sin dato"}</p>
@@ -324,9 +331,6 @@ function MemberDialog({ row, role, data, refresh, close, onDeleted, onAssignRout
           if (pin !== undefined) setPin(undefined);
           else void run("pin", async () => setPin((await api<{ pin: string | null }>("member-pin", { uid: row.id })).pin));
         }}>{detail.canRevealPin ? (pin === undefined ? "Mostrar PIN" : "Ocultar PIN") : "PIN restringido"}</button>
-        <button className="button button-secondary" type="button" aria-expanded={routines} onClick={() => setRoutines(!routines)}>
-          Rutinas asignadas
-        </button>
       </div>
       {pin === null ? <p className="muted">PIN anterior. Administración puede asignar uno nuevo para habilitar la consulta.</p>
         : pin !== undefined && <p>PIN <strong>{pin}</strong></p>}
@@ -357,12 +361,13 @@ function MemberDialog({ row, role, data, refresh, close, onDeleted, onAssignRout
           <button className="button button-secondary" type="submit" disabled={Boolean(action)}>Guardar datos</button>
         </form>}
       </>}
-      {routines && !detail.member.banned && <MemberModuleSection title="Rutinas asignadas">
+      </div>}
+      {memberTab === "routines" && !detail.member.banned && <MemberModuleSection title="Rutinas asignadas">
         {!detail.routines.length && <p className="muted">Este socio todavía no tiene rutinas.</p>}
-        <ul className="roster-list">{detail.routines.map((routine) => <li key={routine.id}>
-          <strong>{routine.routineName}</strong>
-          <div className="staff-key-actions">
-            <button className="button button-primary" type="button" onClick={() => setTraining(routine)}>Registrar entrenamiento</button>
+        <ul className="member-routine-cards">{detail.routines.map((routine) => <li key={routine.id} className="member-routine-card">
+          <strong className="member-routine-name">{routine.routineName}</strong>
+          <div className="member-routine-actions">
+            <button className="button button-primary" type="button" onClick={() => setTraining(routine)}>Registrar</button>
             <button className="button button-secondary" type="button" onClick={() => setEditing(routine)}>Editar</button>
             {detail.canRevealPin && <button className="button button-quiet" type="button" disabled={Boolean(action)} onClick={() => {
               if (!window.confirm(`¿Eliminar la rutina «${routine.routineName}»?`)) return;
@@ -371,7 +376,7 @@ function MemberDialog({ row, role, data, refresh, close, onDeleted, onAssignRout
                 if (editing?.id === routine.id) setEditing(undefined);
                 await reload();
               });
-            }}>Eliminar</button>}
+            }} aria-label={`Eliminar ${routine.routineName}`} title="Eliminar"><Trash2 size={17} aria-hidden /></button>}
           </div>
         </li>)}</ul>
         {editing && <DashboardDialog title={editing.routineName} close={() => setEditing(undefined)}>
@@ -379,14 +384,13 @@ function MemberDialog({ row, role, data, refresh, close, onDeleted, onAssignRout
             onCancel={() => setEditing(undefined)} onSaved={() => setEditing(undefined)} />
         </DashboardDialog>}
       </MemberModuleSection>}
-      <section className="member-crystal-training-card" aria-label="Registro de entrenamientos">
+      {memberTab === "records" && <section className="member-crystal-training-card" aria-label="Registro de entrenamientos">
       <RoutineHistory key={`workout-history-${row.id}`} api={api} staffUid={row.id} users={data.users} revision={detail.routines.length}
         onAssignRoutine={role === "instructor" || role === "admin" || role === "dev" ? () => {
           close();
           onAssignRoutine(row.id);
         } : undefined} />
-      <button className="button button-secondary member-history-trigger" type="button" onClick={() => { setHistoryPage(0); setHistoryOpen(true); }}>Historial del socio</button>
-      </section>
+      </section>}
     </>}
     {training && <WorkoutRecordDialog key={training.id} api={api} routine={training} catalog={data.exercises}
       staffUid={row.id} close={() => setTraining(undefined)} saved={() => { void reload().catch((reason) => setError(errorMessage(reason))); }} />}

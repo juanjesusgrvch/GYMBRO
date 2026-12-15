@@ -333,23 +333,37 @@ export async function saveSeries(uid: string, input: SeriesInput, gymId = defaul
       : candidates.length === 1 ? candidates[0] : candidates.find((item) => item.defaultVariantId === variantId);
     if (workout.finished) return { ...serializeWorkout(workout), alreadyFinished: true };
     const existing = workout.series[index];
-    if (target && existing?.exerciseId === exerciseId && existing.slotId === target.slotId && existing.variantId === variantId &&
-        existing.weight === weight && existing.reps === reps) return serializeWorkout(workout);
-    if (workout.finished || index !== workout.series.length) {
+    if (existing && (existing.exerciseId !== exerciseId || existing.slotId !== target?.slotId)) {
+      throw new RequestError(409, "El entrenamiento cambiÃ³. Recargalo para continuar.");
+    }
+    if (!existing && index !== workout.series.length) {
       throw new RequestError(409, "El entrenamiento cambió. Recargalo para continuar.");
     }
+    if (target && existing?.exerciseId === exerciseId && existing.slotId === target.slotId && existing.variantId === variantId &&
+        existing.weight === weight && existing.reps === reps) return serializeWorkout(workout);
 
-    const recorded = workout.series.filter((set) => set.exerciseId === exerciseId && set.slotId === target?.slotId).length;
+    const recorded = workout.series.filter((set, position) => position !== index && set.exerciseId === exerciseId && set.slotId === target?.slotId).length;
     const variant = (readExercise(global, legacy) ?? target?.exerciseSnapshot)?.variants.find((item) => item.variantId === variantId);
     if (!target || recorded >= target.targetSets || !variant) throw new RequestError(400, "La serie no corresponde a la rutina.");
 
     const unit = seriesUnit(target.setGoal);
     const set: WorkoutSet = { weight, reps, ...(unit ? { unit } : {}) };
     const slot = target.slotId ? { slotId: target.slotId } : {};
-    const entry = workout.exercises.find((item) => item.exerciseId === exerciseId && item.slotId === target.slotId && item.variantId === variantId);
-    if (entry) entry.sets.push(set);
-    else workout.exercises.push({ exerciseId, variantId, ...slot, variantNameSnapshot: variantLabel(variant), sets: [set] });
-    workout.series.push({ exerciseId, variantId, ...slot, ...set });
+    const nextSeries = { exerciseId, variantId, ...slot, ...set };
+    if (existing) workout.series[index] = nextSeries;
+    else workout.series.push(nextSeries);
+    const groups = new Map<string, StoredWorkout["exercises"][number]>();
+    for (const row of workout.series) {
+      const rowVariant = (readExercise(global, legacy) ?? target.exerciseSnapshot)?.variants.find((item) => item.variantId === row.variantId);
+      const groupKey = `${row.exerciseId}/${row.slotId ?? ""}/${row.variantId}`;
+      const group = groups.get(groupKey) ?? {
+        exerciseId: row.exerciseId, variantId: row.variantId, ...(row.slotId ? { slotId: row.slotId } : {}),
+        variantNameSnapshot: rowVariant ? variantLabel(rowVariant) : row.variantId, sets: [],
+      };
+      group.sets.push({ weight: row.weight, reps: row.reps, ...(row.unit ? { unit: row.unit } : {}) });
+      groups.set(groupKey, group);
+    }
+    workout.exercises = [...groups.values()];
     workout.revision = (workout.revision ?? 0) + 1;
     const updatedAt = Timestamp.now();
     workout.updatedAt = updatedAt;
