@@ -1,13 +1,23 @@
 "use client";
 
-import { Dumbbell, ExternalLink, Image as ImageIcon } from "lucide-react";
-import { useEffect, useState } from "react";
+import { Dumbbell, Image as ImageIcon, Lock, X } from "lucide-react";
+import { useEffect, useState, type ReactNode } from "react";
 import type { CatalogExercise, ExerciseFavorite, GymMachine } from "@/lib/models";
 import { api } from "@/lib/api";
 import { clientAuth } from "@/lib/firebase-client";
 import { ExerciseDialog } from "./exercise-catalog-panel";
 import { ExerciseMediaImage } from "./exercise-media-image";
-import { DashboardDialog } from "./dashboard-fields";
+
+function DashboardDialog({ title, close, children }: { title: string; close: () => void; children: ReactNode }) {
+  return <div className="machine-login-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) close(); }}>
+    <section className="machine-login-modal" role="dialog" aria-modal="true" aria-labelledby="machine-login-title">
+      <button className="machine-login-close" type="button" aria-label="Cerrar" onClick={close}><X size={18} aria-hidden /></button>
+      <span className="machine-login-icon"><Lock size={24} aria-hidden /></span>
+      <h2 id="machine-login-title">{title}</h2>
+      {children}
+    </section>
+  </div>;
+}
 
 export function MachinePublicPage({ gym, machine, exercises }: { gym: { name: string; logoUrl?: string | null }; machine: GymMachine; exercises: CatalogExercise[] }) {
   const [selected, setSelected] = useState<{ exercise: CatalogExercise; variantId: string }>();
@@ -22,7 +32,7 @@ export function MachinePublicPage({ gym, machine, exercises }: { gym: { name: st
     setFavorites((current) => { const next = new Set(current); favorite ? next.add(key) : next.delete(key); return next; });
     try { await api("exercise-favorite-save", { exerciseId, variantId, favorite }); } catch { setFavorites((current) => { const next = new Set(current); favorite ? next.delete(key) : next.add(key); return next; }); }
   }
-  return <main className="machine-public-page">
+  return <main className="machine-public-page" data-ui="machine-public-crystal">
     <header className="machine-public-header">{gym.logoUrl ? <img src={gym.logoUrl} alt="" /> : <Dumbbell size={28} aria-hidden />}<span>{gym.name}</span></header>
     <section className="machine-public-hero"><p className="eyebrow">Máquina recomendada</p><h1>{machine.name}</h1><p>Ejercicios sugeridos para entrenar con este equipo.</p></section>
     <section className="machine-public-grid" aria-label="Ejercicios recomendados">{exercises.map((exercise) => {
