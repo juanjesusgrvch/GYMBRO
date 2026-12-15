@@ -63,7 +63,7 @@ export function WorkoutRecordDialog({ api, routine, catalog, record, staffUid, c
     const timer = setInterval(() => {
       void api<TrainingData | null>(staffUid ? "staff-workout-active" : "workout-active", staffUid ? { routineId, uid: staffUid } : { routineId })
         .then((next) => { if (!active) return; if (!next) { if (data) { showPolishedToast({ title: "SesiÃ³n finalizada", description: "El entrenamiento activo fue cerrado.", duration: 4200 }); close(); } return; } setData((current) => current ? { ...current, live: next.live, workout: { ...current.workout, series: next.workout.series, exercises: next.workout.exercises, revision: next.workout.revision, updatedAt: next.workout.updatedAt, finished: next.workout.finished } } : next); setLoading(false); setError(""); }).catch(() => {});
-    }, 1000);
+    }, 1800);
     return () => { active = false; clearInterval(timer); };
   }, [api, close, data?.workout.finished, record, routineId, staffUid]);
 
@@ -216,6 +216,7 @@ function WorkoutRows({ data, api, staffUid, onBusy, onSaved, onAutoSaved, cancel
   });
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [autoSaving, setAutoSaving] = useState(false);
   const lock = useRef(false);
   const saveAttempt = useRef<{ fingerprint: string; key: string }>(null);
   const localRevision = useRef(revision);
@@ -223,7 +224,7 @@ function WorkoutRows({ data, api, staffUid, onBusy, onSaved, onAutoSaved, cancel
   const autoSaveTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const autoSave = useRef(false);
 
-  function scheduleAutoSave(delay = 250) {
+  function scheduleAutoSave(delay = 800) {
     if (autoSaveTimer.current) clearTimeout(autoSaveTimer.current);
     autoSaveTimer.current = setTimeout(() => { autoSave.current = true; formRef.current?.requestSubmit(); }, delay);
   }
@@ -257,6 +258,7 @@ function WorkoutRows({ data, api, staffUid, onBusy, onSaved, onAutoSaved, cancel
     event.preventDefault();
     const isAutoSave = autoSave.current;
     autoSave.current = false;
+    setAutoSaving(isAutoSave);
     if (lock.current) return;
     const rows: RecordedSet[] = [];
     for (const item of data.routine.exercises) {
@@ -266,8 +268,8 @@ function WorkoutRows({ data, api, staffUid, onBusy, onSaved, onAutoSaved, cancel
         const weighted = exercise && allowsWeight(exercise, variant);
         if (!row.reps && !row.weight) continue;
         const reps = Number(row.reps);
-        const weight = weighted ? Number(row.weight.replace(",", ".")) : 0;
-        if (!variant || !Number.isInteger(reps) || reps < 1 || reps > 1000 || (weighted && !row.weight)
+        const weight = weighted && row.weight ? Number(row.weight.replace(",", ".")) : 0;
+        if (!variant || !Number.isInteger(reps) || reps < 1 || reps > 1000
           || !Number.isFinite(weight) || weight < 0 || weight > 1500) {
           setError(`Revisá las series de ${item.nameSnapshot}.`);
           return;
@@ -286,17 +288,17 @@ function WorkoutRows({ data, api, staffUid, onBusy, onSaved, onAutoSaved, cancel
         uid: staffUid, workoutId: workout.id, revision, saveKey: saveAttempt.current.key, rows,
       });
       try { sessionStorage.removeItem(key); } catch { /* Storage may be disabled. */ }
-      if (isAutoSave) onAutoSaved(saved);
+      if (isAutoSave) { localRevision.current = saved.revision ?? revision; onAutoSaved(saved); }
       else onSaved(saved);
     } catch (reason) { setError(errorMessage(reason)); }
-    finally { lock.current = false; setBusy(false); onBusy(false); }
+    finally { lock.current = false; setBusy(false); setAutoSaving(false); onBusy(false); }
   }
 
   return <form ref={formRef} className="editor" onSubmit={save}>
     {data.routine.exercises.map((item) => {
       const exercise = data.exercises.find(({ id }) => id === item.baseExerciseId);
       return exercise && <WorkoutExerciseRows key={slotKey(item)} exercise={exercise} item={item}
-        rows={draft[slotKey(item)]} change={(rows) => change(item, rows)} busy={busy} animate={!staffUid} openExercise={openExercise} />;
+        rows={draft[slotKey(item)]} change={(rows) => change(item, rows)} busy={busy} autoSaving={autoSaving} animate={!staffUid} openExercise={openExercise} />;
     })}
     {error && <Notice>{error}</Notice>}
     <div className="staff-key-actions">
@@ -306,8 +308,8 @@ function WorkoutRows({ data, api, staffUid, onBusy, onSaved, onAutoSaved, cancel
   </form>;
 }
 
-function WorkoutExerciseRows({ exercise, item, rows, change, busy, animate, openExercise }: {
-  exercise: CatalogExercise; item: RoutineExercise; rows: DraftSet[]; change: (rows: DraftSet[]) => void; busy: boolean;
+function WorkoutExerciseRows({ exercise, item, rows, change, busy, autoSaving, animate, openExercise }: {
+  exercise: CatalogExercise; item: RoutineExercise; rows: DraftSet[]; change: (rows: DraftSet[]) => void; busy: boolean; autoSaving: boolean;
   animate?: boolean;
   openExercise: (exercise: CatalogExercise, variantId: string) => void;
 }) {
@@ -315,7 +317,7 @@ function WorkoutExerciseRows({ exercise, item, rows, change, busy, animate, open
   const unit = seriesUnit(item.setGoal);
   const completed = rows.filter((row) => {
     const variant = exercise.variants.find((entry) => entry.variantId === row.variantId);
-    return Number(row.reps) > 0 && (!allowsWeight(exercise, variant) || Boolean(row.weight));
+    return Number(row.reps) > 0;
   }).length;
   const [hideExtraNotice, setHideExtraNotice] = useState(false);
   const [seriesAdded, setSeriesAdded] = useState(false);
@@ -335,7 +337,7 @@ function WorkoutExerciseRows({ exercise, item, rows, change, busy, animate, open
     change(rows.map((row, position) => position === index ? { ...row, ...patch } : row));
   }
 
-  return <fieldset className={`workout-item editor${completed >= item.targetSets ? " workout-item-complete" : ""}${completedFlash ? " workout-item-complete-flash" : ""}${seriesAdded ? " workout-item-series-added" : ""}`} disabled={busy}>
+  return <fieldset className={`workout-item editor${completed >= item.targetSets ? " workout-item-complete" : ""}${completedFlash ? " workout-item-complete-flash" : ""}${seriesAdded ? " workout-item-series-added" : ""}`} disabled={busy && !autoSaving}>
     <ExerciseHeading item={item} exercise={exercise} variantId={selected} openExercise={openExercise} />
     {exercise.variants.length > 1 && <ExerciseOptions exercise={exercise} value={selected} onChange={(variantId) =>
       change(rows.map((row) => ({ ...row, variantId })))} />}

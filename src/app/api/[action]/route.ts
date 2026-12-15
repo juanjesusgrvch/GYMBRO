@@ -89,7 +89,7 @@ const routineInput = z.object({
 });
 const seriesInput = exerciseIds.extend({
   slotId: id.optional(),
-  index: z.number().int().min(0).max(599), weight: z.number().min(0).max(1500), reps: z.number().int().min(1).max(1000),
+  index: z.number().int().min(0).max(599), weight: z.preprocess((value) => value === "" || value === null || value === undefined ? 0 : value, z.number().min(0).max(1500)), reps: z.number().int().min(1).max(1000),
 });
 const workoutRecordInput = z.object({ workoutId: id });
 const workoutHistoryInput = z.object({

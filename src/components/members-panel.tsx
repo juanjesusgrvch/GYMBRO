@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
 import type { StaffRole } from "@/lib/access";
-import type { AdminData, MemberDetail, MemberFilters, MemberRosterPage, MemberRosterRow, Routine, TrainingPlan } from "@/lib/models";
+import type { AdminData, MemberDetail, MemberFilters, MemberRosterPage, MemberRosterRow, Routine, TrainingData, TrainingPlan, WorkoutLog } from "@/lib/models";
 import { addCalendarDays } from "@/lib/rules";
 import { errorMessage } from "@/lib/api";
 import { CompactDialog, DashboardDialog, MemberFields, localDate, money } from "./dashboard-fields";
@@ -237,6 +237,7 @@ function MemberDialog({ row, role, data, refresh, close, onDeleted, onAssignRout
   const [memberTab, setMemberTab] = useState<"routines" | "records" | "info">("routines");
   const [editing, setEditing] = useState<Routine>();
   const [training, setTraining] = useState<Routine>();
+  const [routineConflict, setRoutineConflict] = useState<{ active: WorkoutLog; requested: Routine }>();
   const [profileOpen, setProfileOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [historyTab, setHistoryTab] = useState<"attendance" | "payments">("attendance");
@@ -304,6 +305,14 @@ function MemberDialog({ row, role, data, refresh, close, onDeleted, onAssignRout
     });
   }
 
+  async function openMemberRoutine(routine: Routine) {
+    try {
+      const active = await api<TrainingData | null>("staff-workout-active", { uid: row.id, routineId: routine.id });
+      if (active && active.workout.routineId !== routine.id) setRoutineConflict({ active: active.workout, requested: routine });
+      else setTraining(routine);
+    } catch (reason) { setError(errorMessage(reason)); }
+  }
+
   return <DashboardDialog variant="crystal" contentClassName="member-crystal-modal" title={detail?.member.name ?? row.name} close={close}
     leading={(detail?.member.photoUrl || row.photoUrl) ? <img className="member-dialog-avatar member-crystal-avatar" src={detail?.member.photoUrl ?? row.photoUrl ?? ""} alt="" /> : undefined}>
     {error && <Notice>{error}</Notice>}
@@ -367,7 +376,7 @@ function MemberDialog({ row, role, data, refresh, close, onDeleted, onAssignRout
         <ul className="member-routine-cards">{detail.routines.map((routine) => <li key={routine.id} className="member-routine-card">
           <strong className="member-routine-name">{routine.routineName}</strong>
           <div className="member-routine-actions">
-            <button className="button button-primary" type="button" onClick={() => setTraining(routine)}>Registrar</button>
+            <button className="button button-primary" type="button" onClick={() => void openMemberRoutine(routine)}>Registrar</button>
             <button className="button button-secondary" type="button" onClick={() => setEditing(routine)}>Editar</button>
             {detail.canRevealPin && <button className="button button-quiet" type="button" disabled={Boolean(action)} onClick={() => {
               if (!window.confirm(`¿Eliminar la rutina «${routine.routineName}»?`)) return;
@@ -392,6 +401,20 @@ function MemberDialog({ row, role, data, refresh, close, onDeleted, onAssignRout
         } : undefined} />
       </section>}
     </>}
+    {routineConflict && <DashboardDialog title="Sesión activa" close={() => setRoutineConflict(undefined)}>
+      <p>Ya hay una sesión activa. Elegí si querés continuarla o cerrar la actual para iniciar esta rutina.</p>
+      <div className="dialog-actions">
+        <button className="button button-primary" type="button" onClick={() => void run("routine", async () => {
+          await api("staff-workout-start", { uid: row.id, routineId: routineConflict.requested.id, forceReplace: true });
+          setRoutineConflict(undefined); setTraining(routineConflict.requested);
+        })}>Cerrar actual e iniciar esta</button>
+        <button className="button button-secondary" type="button" onClick={() => {
+          const activeRoutine = detail?.routines.find(({ id }) => id === routineConflict.active.routineId);
+          setRoutineConflict(undefined); if (activeRoutine) setTraining(activeRoutine);
+        }}>Ir a la sesión activa</button>
+        <button className="button button-quiet" type="button" onClick={() => setRoutineConflict(undefined)}>Cancelar</button>
+      </div>
+    </DashboardDialog>}
     {training && <WorkoutRecordDialog key={training.id} api={api} routine={training} catalog={data.exercises}
       staffUid={row.id} close={() => setTraining(undefined)} saved={() => { void reload().catch((reason) => setError(errorMessage(reason))); }} />}
     {historyOpen && <DashboardDialog title="Historial del socio" close={() => setHistoryOpen(false)}>
