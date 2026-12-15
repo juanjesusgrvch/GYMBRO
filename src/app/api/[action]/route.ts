@@ -241,8 +241,8 @@ async function handle(request: NextRequest, action: string, input: unknown) {
         return deleteMachine(gymId, z.object({ id }).parse(input).id);
       }
       case "machine-exercises-save": {
-        const body = z.object({ id, exerciseIds: z.array(id).max(100) }).parse(input);
-        return saveMachineExercises(gymId, body.id, body.exerciseIds);
+        const body = z.object({ id, items: z.array(z.object({ exerciseId: id, variantId: id })).max(300).default([]), exerciseIds: z.array(id).max(100).default([]) }).parse(input);
+        return saveMachineExercises(gymId, body.id, body.items, body.exerciseIds);
       }
       case "developer-member-preview": {
         const { uid } = z.object({ uid: id }).parse(input);

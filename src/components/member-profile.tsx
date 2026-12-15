@@ -67,7 +67,7 @@ export function MemberProfile({ api = request, onLogout }: { api?: typeof reques
   return <>
     <button className="member-account-trigger" type="button" aria-label="Abrir cuenta del socio" title="Cuenta del socio"
       onClick={() => setOpen(true)}>{account?.photoUrl ? <img src={account.photoUrl} alt="" /> : <UserRound size={19} aria-hidden />}</button>
-    {open && <DashboardDialog title="Cuenta del socio" close={() => setOpen(false)} actions={onLogout && <button className="button button-quiet" type="button" onClick={onLogout}>Cerrar SesiÃ³n</button>}>
+    {open && <DashboardDialog title="Cuenta del socio" close={() => setOpen(false)} actions={onLogout && <button className="button button-quiet" type="button" onClick={onLogout}>Cerrar Sesión</button>}>
       {!account && !error && <Loading label="Cargando cuenta…" />}
       {error && <Notice>{error}</Notice>}
       {account && <form className="editor" onSubmit={(event) => void save(event)}>

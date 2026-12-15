@@ -10,7 +10,7 @@ import { ExerciseGeneralEditor } from "./exercise-general-editor";
 import { ExerciseMediaPicker } from "./exercise-media-picker";
 import { ExerciseMediaImage } from "./exercise-media-image";
 import { DashboardDialog } from "./dashboard-fields";
-import type { AdminData, CatalogExercise, GymMachine } from "@/lib/models";
+import type { AdminData, CatalogExercise, GymMachine, MachineExerciseItem } from "@/lib/models";
 import { Login } from "./login";
 import { DeskPanel, useDesk } from "./desk";
 import { DevConsole } from "./dev-console";
@@ -105,7 +105,7 @@ function AdminPanel({ role, initialTab, onGym }: { role: StaffRole; initialTab?:
         {tab === "routines" && <Routines data={data} refresh={refresh} initialTargetId={routineTarget}
           onInitialTargetHandled={() => setRoutineTarget(undefined)} />}
         {tab === "entry" && (role === "dev" || role === "admin") && data.checkInUrl && <GymQr gym={data.gym.name} url={data.checkInUrl} />}
-        {tab === "entry" && <MachinesPanel role={role} exercises={data.exercises} />}
+        {tab === "entry" && <MachinesPanelV2 role={role} exercises={data.exercises} />}
       </>}
   </>;
 }
@@ -298,24 +298,70 @@ function GymQr({ gym, url }: { gym: string; url: string }) {
   </section>;
 }
 
-function MachinesPanel({ role, exercises }: { role: StaffRole; exercises: CatalogExercise[] }) {
+function MachinesPanelV2({ role, exercises }: { role: StaffRole; exercises: CatalogExercise[] }) {
   const api = useStaffApi();
   const [machines, setMachines] = useState<GymMachine[]>();
   const [selected, setSelected] = useState<GymMachine>();
   const [query, setQuery] = useState("");
   const [name, setName] = useState("");
-  const [draft, setDraft] = useState<string[]>([]);
+  const [draft, setDraft] = useState<MachineExerciseItem[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  const normalize = (value: string) => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("es");
+  useEffect(() => { void api<GymMachine[]>("machines-list").then(setMachines).catch((reason) => setMessage(errorMessage(reason))); }, [api]);
+  function select(machine: GymMachine) {
+    const items = machine.items?.length ? machine.items : machine.exerciseIds.flatMap((exerciseId) => exercises.find((item) => item.id === exerciseId)?.variants.map((variant) => ({ exerciseId, variantId: variant.variantId })) ?? []);
+    setSelected(machine); setDraft(items); setQuery(""); setMessage("");
+  }
+  async function save() {
+    if (!selected || busy) return;
+    setBusy(true);
+    try {
+      const result = await api<{ items: MachineExerciseItem[]; exerciseIds: string[] }>("machine-exercises-save", { id: selected.id, items: draft, exerciseIds: [] });
+      setMachines((items) => items?.map((item) => item.id === selected.id ? { ...item, items: result.items, exerciseIds: result.exerciseIds } : item));
+      setSelected((item) => item ? { ...item, items: result.items, exerciseIds: result.exerciseIds } : item);
+      setMessage("Ejercicios guardados.");
+    } catch (reason) { setMessage(errorMessage(reason)); }
+    finally { setBusy(false); }
+  }
+  const term = normalize(query.trim());
+  const available = exercises.flatMap((exercise) => exercise.variants.flatMap((variant) => {
+    if (draft.some((item) => item.exerciseId === exercise.id && item.variantId === variant.variantId)) return [];
+    const text = normalize([exercise.name, exercise.muscleGroup, variant.variantName, variant.implement].filter(Boolean).join(" "));
+    return !term || text.includes(term) ? [{ exercise, variant }] : [];
+  }));
+  return <section className="admin-panel machine-admin-panel"><div className="desk-heading"><h2>Máquinas NFC / QR</h2>{role === "dev" && <div className="machine-create-row"><input value={name} placeholder="Nombre de máquina" onChange={(event) => setName(event.target.value)} /><button className="button button-primary" type="button" disabled={busy || !name.trim()} onClick={async () => { setBusy(true); try { const machine = await api<GymMachine>("machine-create", { name: name.trim() }); setMachines((items) => [...(items ?? []), machine]); setName(""); setMessage("Máquina creada."); } catch (reason) { setMessage(errorMessage(reason)); } finally { setBusy(false); } }}><Plus size={17} /> Crear</button></div>}</div>
+    {message && <Notice kind={message.includes("guardados") || message.includes("creada") ? "success" : "error"}>{message}</Notice>}
+    {!machines ? <Loading /> : <div className="machine-admin-list">{machines.map((machine) => <article className={`machine-admin-card${selected?.id === machine.id ? " is-selected" : ""}`} key={machine.id}><button type="button" className="machine-admin-select" onClick={() => select(machine)}><strong>{machine.name}</strong><small>{machine.items?.length || machine.exerciseIds.length} variantes</small></button><div className="machine-admin-actions"><CopyButton value={machine.url ?? ""} aria-label="Copiar enlace de máquina" title="Copiar enlace" /><a className="button button-secondary" href={machine.url} target="_blank" rel="noreferrer" aria-label="Abrir máquina">↗</a></div></article>)}</div>}
+    {selected && <div className="machine-exercise-editor"><h3>Ejercicios de {selected.name}</h3><input type="search" value={query} placeholder="Buscar ejercicio, variante o implemento" onChange={(event) => setQuery(event.target.value)} /><div className="machine-exercise-pills">{draft.map((item) => { const exercise = exercises.find((entry) => entry.id === item.exerciseId); const variant = exercise?.variants.find((entry) => entry.variantId === item.variantId); return <button className="button button-secondary" type="button" key={`${item.exerciseId}:${item.variantId}`} onClick={() => setDraft((items) => items.filter((entry) => entry.exerciseId !== item.exerciseId || entry.variantId !== item.variantId))}>{exercise?.name ?? item.exerciseId} · {variant?.variantName ?? item.variantId}{variant?.implement ? ` · ${variant.implement}` : ""} ×</button>; })}</div><div className="machine-exercise-options">{available.slice(0, 24).map(({ exercise, variant }) => <button className="button button-quiet" type="button" key={`${exercise.id}:${variant.variantId}`} onClick={() => setDraft((items) => [...items, { exerciseId: exercise.id, variantId: variant.variantId }])}><Plus size={15} /> {exercise.name} · {variant.variantName}{variant.implement ? ` · ${variant.implement}` : ""}</button>)}</div><button className="button button-primary" type="button" disabled={busy} onClick={() => void save()}>Guardar ejercicios</button></div>}
+  </section>;
+}
+
+function MachinesPanelLegacy({ role, exercises }: { role: StaffRole; exercises: CatalogExercise[] }) {
+  const api = useStaffApi();
+  const [machines, setMachines] = useState<GymMachine[]>();
+  const [selected, setSelected] = useState<GymMachine>();
+  const [query, setQuery] = useState("");
+  const [name, setName] = useState("");
+  const [draft, setDraft] = useState<any[]>([]);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   useEffect(() => { void api<GymMachine[]>("machines-list").then(setMachines).catch((reason) => setMessage(errorMessage(reason))); }, [api]);
-  function select(machine: GymMachine) { setSelected(machine); setDraft(machine.exerciseIds); setQuery(""); setMessage(""); }
+  function select(machine: GymMachine) {
+    setSelected(machine);
+    const legacy = machine.items?.length ? machine.items : machine.exerciseIds.flatMap((exerciseId) => {
+      const exercise = exercises.find((item) => item.id === exerciseId);
+      return exercise?.variants.map((variant) => ({ exerciseId, variantId: variant.variantId })) ?? [];
+    });
+    setDraft(legacy); setQuery(""); setMessage("");
+  }
   async function create() {
     if (!name.trim() || busy) return;
     setBusy(true); try { const machine = await api<GymMachine>("machine-create", { name: name.trim() }); setMachines((items) => [...(items ?? []), machine].sort((a, b) => a.name.localeCompare(b.name, "es"))); setName(""); setMessage("Máquina creada."); } catch (reason) { setMessage(errorMessage(reason)); } finally { setBusy(false); }
   }
   async function save() {
     if (!selected || busy) return;
-    setBusy(true); try { await api("machine-exercises-save", { id: selected.id, exerciseIds: draft }); setMachines((items) => items?.map((item) => item.id === selected.id ? { ...item, exerciseIds: draft } : item)); setMessage("Ejercicios guardados."); } catch (reason) { setMessage(errorMessage(reason)); } finally { setBusy(false); }
+    setBusy(true); try { const result = await api<{ items: MachineExerciseItem[]; exerciseIds: string[] }>("machine-exercises-save", { id: selected.id, items: draft, exerciseIds: [] }); setMachines((items) => items?.map((item) => item.id === selected.id ? { ...item, items: result.items, exerciseIds: result.exerciseIds } : item)); setMessage("Ejercicios guardados."); } catch (reason) { setMessage(errorMessage(reason)); } finally { setBusy(false); }
   }
   async function remove(machine: GymMachine) {
     if (role !== "dev" || !window.confirm(`¿Eliminar ${machine.name}?`)) return;

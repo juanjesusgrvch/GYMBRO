@@ -70,7 +70,7 @@ export function Shell({ children, area, mode = "default", showArea = false, foot
         {actions}
         {!hideLogout && <button className="button button-quiet logout" type="button" onClick={() => {
           void signOut(clientAuth(mode)).catch(() => setError("No se pudo cerrar la sesión. Volvé a intentar."));
-        }}><LogOut size={17} aria-hidden /> <span>Cerrar SesiÃ³n</span></button>}
+        }}><LogOut size={17} aria-hidden /> <span>Cerrar Sesión</span></button>}
       </div>
     </header>
     <main className="shell">

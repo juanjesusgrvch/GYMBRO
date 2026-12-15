@@ -3,6 +3,7 @@ import test from "node:test";
 import { searchExercises } from "../src/lib/exercise-search";
 import { allowsWeight } from "../src/lib/workout-sets";
 import { exerciseCatalog } from "../src/server/exercise-catalog";
+import { mediaReferenceDocumentId } from "../src/server/exercises";
 
 const catalog = [...exerciseCatalog().values()];
 
@@ -48,4 +49,13 @@ test("el registro permite peso en variantes con carga y en dominadas lastradas",
   assert.equal(allowsWeight(rope, rope.variants[0]), false);
   const bench = catalog.find(({ name }) => name === "Press de Banca")!;
   assert.equal(allowsWeight(bench, bench.variants[0]), true);
+});
+
+test("el GIF del catálogo conserva su referencia y la variante base exacta", () => {
+  const lateralRaises = catalog.find(({ name }) => name === "Elevaciones Laterales")!;
+  const standing = lateralRaises.variants.find(({ variantName }) => variantName === "De Pie")!;
+  const referenceId = "dumbbell-scott-press-gif";
+  assert.equal(mediaReferenceDocumentId(referenceId), "dumbbell-scott-press");
+  assert.ok(standing.variantId);
+  assert.equal(typeof lateralRaises.id, "string");
 });

@@ -125,9 +125,11 @@ export interface RoutineSuggestion {
 export interface RoutinePreference { exerciseId: string; variantId: string }
 export interface ExerciseFavorite { exerciseId: string; variantId: string }
 
+export interface MachineExerciseItem { exerciseId: string; variantId: string }
 export interface GymMachine {
   id: string;
   name: string;
+  items: MachineExerciseItem[];
   exerciseIds: string[];
   createdAt?: string;
   updatedAt?: string;

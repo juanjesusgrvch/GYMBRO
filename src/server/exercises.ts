@@ -53,6 +53,10 @@ export function readExercise(global: DocumentSnapshot, legacy: DocumentSnapshot)
   return readGlobal(global);
 }
 
+export function mediaReferenceDocumentId(referenceId: string) {
+  return referenceId.endsWith("-gif") ? referenceId.slice(0, -4) : referenceId;
+}
+
 function readGlobal(global: DocumentSnapshot): CatalogExercise | undefined {
   if (!global.exists || global.get("createdBy") === "dataset-import") return exerciseCatalog().get(global.id);
   return catalogExercise(global, "global");
@@ -144,9 +148,9 @@ export async function setGlobalExerciseMediaReference(actor: Actor, exerciseId: 
   const target = targetScope === "global" ? exercises.doc(exerciseId) : gymCollection(gymId, "exerciseBank").doc(exerciseId);
   const source = exercises.doc(exerciseId);
   const mediaType = referenceId.endsWith("-gif") ? "gif" : "image";
-  const referenceDocId = mediaType === "gif" ? referenceId.slice(0, -4) : referenceId;
+  const referenceDocId = mediaReferenceDocumentId(referenceId);
   const reference = exercises.doc(referenceDocId);
-  const baseExercise = targetScope === "global" ? exerciseCatalog().get(exerciseId) : undefined;
+  const baseExercise = exerciseCatalog().get(exerciseId);
   const localReference = process.env.NODE_ENV === "development"
     ? localExerciseMediaReferences().find(({ id }) => id === referenceId)
     : undefined;
@@ -157,9 +161,9 @@ export async function setGlobalExerciseMediaReference(actor: Actor, exerciseId: 
     const referenceSnapshot = snapshots[1];
     const sourceSnapshot = targetScope === "gym" ? snapshots[2] : targetSnapshot;
     if (!targetSnapshot.exists && !baseExercise && !sourceSnapshot?.exists) {
-      throw new RequestError(404, "No encontramos el ejercicio.");
+      throw new RequestError(404, `No encontramos el ejercicio ${exerciseId}.`);
     }
-    if (!localReference && !referenceSnapshot.exists) throw new RequestError(404, "No encontramos la imagen o GIF seleccionado.");
+    if (!localReference && !referenceSnapshot.exists) throw new RequestError(404, `No encontramos la referencia ${referenceId}.`);
     if (targetScope === "global" && targetSnapshot.get("createdBy") === "dataset-import") {
       throw new RequestError(409, "Las fichas importadas solo se usan para buscar imágenes.");
     }
@@ -176,7 +180,8 @@ export async function setGlobalExerciseMediaReference(actor: Actor, exerciseId: 
     const existingExercise = targetSnapshot.exists ? catalogExercise(targetSnapshot, targetScope)
       : baseExercise ?? (sourceSnapshot?.exists ? catalogExercise(sourceSnapshot, "global") : undefined);
     const variant = existingExercise?.variants.find((item) => item.variantId === variantId);
-    if (!existingExercise || !variant) throw new RequestError(404, "No encontramos esa variante del ejercicio.");
+    if (!existingExercise) throw new RequestError(404, `No encontramos el ejercicio ${exerciseId}.`);
+    if (!variant) throw new RequestError(404, `No encontramos la variante ${variantId} del ejercicio ${exerciseId}.`);
     const variantDetails = existingExercise.variants.map((item) => item.variantId === variantId
       ? { ...item, iconUrl: referenceUrl ?? null, mediaReferenceId: referenceId,
         mediaType: localReference?.mediaType ?? (mediaType === "gif" ? "gif" as const : exerciseMediaType(referenceUrl)) } : item);
@@ -190,7 +195,7 @@ export async function setGlobalExerciseMediaReference(actor: Actor, exerciseId: 
         variantIds: variants.map(({ variantId }) => variantId), variantDetails,
         secondaryMuscles, categories, createdBy: actor.uid, authorRole: actor.role === "dev" ? "developer" : actor.role, createdAt,
       };
-      tx.create(target, entry);
+      tx.set(target, entry, { merge: true });
     }
     return { id: exerciseId, variantId, referenceId };
   });
