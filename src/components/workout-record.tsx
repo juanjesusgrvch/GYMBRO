@@ -18,7 +18,8 @@ type DraftSet = { weight: string; reps: string; variantId: string };
 type Draft = Record<string, DraftSet[]>;
 type CanvasPatch =
   | { type: "set-series-field"; itemId: string; seriesIndex: number; field: "weight" | "reps"; value: number }
-  | { type: "add-series" | "remove-series"; itemId: string; seriesIndex?: number }
+  | { type: "add-series"; itemId: string; weight?: number; reps?: number; variantId?: string }
+  | { type: "remove-series"; itemId: string; seriesIndex?: number }
   | { type: "set-variant"; itemId: string; variantId: string; implement: string };
 const slotKey = (item: RoutineExercise) => item.slotId ?? item.baseExerciseId;
 function repsTone(reps: number, goal?: string) {
@@ -37,6 +38,7 @@ export function WorkoutRecordDialog({ api, routine, catalog, record, staffUid, c
   close: () => void; saved: () => void; cancelled?: () => void; conflict?: (activeWorkout: WorkoutLog) => void;
 }) {
   const [data, setData] = useState<TrainingData>();
+  const revisionRef = useRef(0);
   const [loading, setLoading] = useState(true);
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -52,7 +54,7 @@ export function WorkoutRecordDialog({ api, routine, catalog, record, staffUid, c
     void api<TrainingData | null>(action, record ? { workoutId: record, uid: staffUid } : { routineId, uid: staffUid })
       .then((result) => {
         if (!current) return;
-        if (result) { setData(result); setEditing(!result.workout.finished); }
+        if (result) { revisionRef.current = result.workout.revision ?? 0; setData(result); setEditing(!result.workout.finished); }
       }).catch((reason) => { if (current) setError(errorMessage(reason)); })
       .finally(() => { if (current) setLoading(false); });
     return () => { current = false; };
@@ -63,12 +65,37 @@ export function WorkoutRecordDialog({ api, routine, catalog, record, staffUid, c
     // seguimos consultando hasta que aparezca la instancia online.
     if (record || (data?.workout.finished ?? false) || (!staffUid && !data)) return;
     let active = true;
-    const timer = setInterval(() => {
-      void api<TrainingData | null>("canvas-get", staffUid ? { routineId, uid: staffUid } : { routineId })
-        .then((next) => { if (!active) return; if (!next || next.workout.finished) { if (data) { showPolishedToast({ title: "Sesión finalizada", description: "El entrenamiento activo fue cerrado.", duration: 4200 }); close(); } return; } setData((current) => current ? { ...current, live: next.live, workout: { ...current.workout, series: next.workout.series, exercises: next.workout.exercises, revision: next.workout.revision, updatedAt: next.workout.updatedAt, finished: next.workout.finished } } : next); setLoading(false); setError(""); }).catch(() => {});
-    }, 1800);
-    return () => { active = false; clearInterval(timer); };
-  }, [api, close, data?.workout.finished, record, routineId, staffUid]);
+    let timer: number | undefined;
+    const schedule = () => {
+      if (active && document.visibilityState === "visible") {
+        timer = window.setTimeout(() => { timer = undefined; void poll(); }, 1000);
+      }
+    };
+    const poll = async () => {
+      if (!active || document.visibilityState !== "visible") return;
+      try {
+        const next = await api<TrainingData | null | { unchanged: true; revision: number }>("canvas-get", staffUid
+          ? { routineId, uid: staffUid, sinceRevision: revisionRef.current }
+          : { routineId, sinceRevision: revisionRef.current });
+        if (!active) return;
+        if (next && "unchanged" in next) return;
+        if (!next || next.workout.finished) {
+          if (data) { showPolishedToast({ title: "Sesión finalizada", description: "El entrenamiento activo fue cerrado.", duration: 4200 }); close(); }
+          return;
+        }
+        if (!editing) revisionRef.current = next.workout.revision ?? revisionRef.current;
+        setData((current) => current ? { ...current, live: next.live, workout: { ...current.workout, series: next.workout.series, exercises: next.workout.exercises, revision: next.workout.revision, updatedAt: next.workout.updatedAt, finished: next.workout.finished } } : next);
+        setLoading(false); setError("");
+      } catch { /* The next visible poll retries transient failures. */ }
+      finally { schedule(); }
+    };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "visible" && timer === undefined) schedule();
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    schedule();
+    return () => { active = false; if (timer) window.clearTimeout(timer); document.removeEventListener("visibilitychange", onVisibilityChange); };
+  }, [api, close, data?.workout.finished, editing, record, routineId, staffUid]);
 
   async function start() {
     if (pending.current) return;
@@ -78,6 +105,7 @@ export function WorkoutRecordDialog({ api, routine, catalog, record, staffUid, c
     try {
       const started = await api<TrainingData | { conflict: true; activeWorkout: WorkoutLog }>("canvas-start", { routineId, uid: staffUid });
       if ("conflict" in started) { conflict?.(started.activeWorkout); return; }
+      revisionRef.current = started.workout.revision ?? 0;
       setData(started);
       setEditing(!started.workout.finished);
     } catch (reason) {
@@ -134,7 +162,7 @@ export function WorkoutRecordDialog({ api, routine, catalog, record, staffUid, c
     {plan && !editing && <>
       <WorkoutPlan routine={plan} catalog={exercises} sets={data?.workout.series} openExercise={(exercise, variantId) => setExercisePreview({ exercise, variantId })} />
     </>}
-    {editing && data && <WorkoutRows data={data} api={api} staffUid={staffUid} onBusy={setBusy}
+    {editing && data && <WorkoutRows data={data} api={api} staffUid={staffUid} revisionRef={revisionRef} onBusy={setBusy}
       openExercise={(exercise, variantId) => setExercisePreview({ exercise, variantId })}
       cancel={data.workout.finished ? () => setEditing(false) : cancelActive}
       onSaved={(workout) => {
@@ -197,8 +225,8 @@ function ExerciseQuickView({ exercise, variantId, close }: { exercise: CatalogEx
   </DashboardDialog>;
 }
 
-function WorkoutRows({ data, api, staffUid, onBusy, onSaved, cancel, openExercise }: {
-  data: TrainingData; api: typeof request; staffUid?: string; onBusy: (value: boolean) => void;
+function WorkoutRows({ data, api, staffUid, revisionRef, onBusy, onSaved, cancel, openExercise }: {
+  data: TrainingData; api: typeof request; staffUid?: string; revisionRef: { current: number }; onBusy: (value: boolean) => void;
   onSaved: (workout: WorkoutLog) => void; cancel?: () => void; openExercise: (exercise: CatalogExercise, variantId: string) => void;
 }) {
   const workout = data.workout;
@@ -221,7 +249,6 @@ function WorkoutRows({ data, api, staffUid, onBusy, onSaved, cancel, openExercis
   const [busy, setBusy] = useState(false);
   const lock = useRef(false);
   const saveAttempt = useRef<{ fingerprint: string; key: string }>(null);
-  const revisionRef = useRef(revision);
   const sessionIdRef = useRef(workout.id);
   const lastLocalEditRef = useRef(0);
   const isSavingRef = useRef(false);
@@ -258,7 +285,7 @@ function WorkoutRows({ data, api, staffUid, onBusy, onSaved, cancel, openExercis
     fieldTimersRef.current.set(timerKey, setTimeout(() => {
       fieldTimersRef.current.delete(timerKey);
       void enqueuePatch(op);
-    }, 500));
+    }, 300));
   }
 
   useEffect(() => {
@@ -266,8 +293,8 @@ function WorkoutRows({ data, api, staffUid, onBusy, onSaved, cancel, openExercis
     const hydrate = () => {
       if (revision <= revisionRef.current) return;
       const elapsed = Date.now() - lastLocalEditRef.current;
-      if (elapsed <= 1000) {
-        timer = setTimeout(hydrate, 1001 - elapsed);
+      if (elapsed <= 600) {
+        timer = setTimeout(hydrate, 601 - elapsed);
         return;
       }
       const focused = document.activeElement as HTMLInputElement | null;
@@ -417,7 +444,19 @@ function WorkoutExerciseRows({ exercise, item, rows, change, busy, animate, open
     </div>}
     <div className="staff-key-actions">
       <button className="button button-secondary" type="button" disabled={rows.length >= 40}
-        onClick={() => { setHideExtraNotice(false); if (animate) { setSeriesAdded(true); window.setTimeout(() => setSeriesAdded(false), 650); } change([...rows, { ...(rows[0] ?? empty) }], { type: "add-series", itemId: slotKey(item) }); }}><Plus size={16} /> Agregar serie</button>
+        onClick={() => {
+          setHideExtraNotice(false);
+          if (animate) { setSeriesAdded(true); window.setTimeout(() => setSeriesAdded(false), 650); }
+          const previous = rows.at(-1) ?? empty;
+          const weight = Number(String(previous.weight).replace(",", ".") || 0);
+          const reps = Number(previous.reps || 0);
+          change([...rows, { ...previous }], {
+            type: "add-series", itemId: slotKey(item),
+            weight: Number.isFinite(weight) ? weight : 0,
+            reps: Number.isFinite(reps) ? Math.max(0, Math.trunc(reps)) : 0,
+            variantId: previous.variantId,
+          });
+        }}><Plus size={16} /> Agregar serie</button>
       <small className={completed < item.targetSets ? "workout-missing-count" : "muted"}>
         {completed} de {item.targetSets} series completas{completed < item.targetSets ? ` - Faltan ${item.targetSets - completed} datos` : ""}
       </small>

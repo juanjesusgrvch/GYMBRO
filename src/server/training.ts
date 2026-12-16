@@ -35,7 +35,7 @@ function activeWorkout(uid: string, routineId: string, gymId: string) {
 
 export type WorkoutPatch =
   | { type: "set-series-field"; itemId: string; seriesIndex: number; field: "weight" | "reps" | "completed"; value: number | boolean }
-  | { type: "add-series"; itemId: string }
+  | { type: "add-series"; itemId: string; weight?: number; reps?: number; variantId?: string }
   | { type: "remove-series"; itemId: string; seriesIndex: number }
   | { type: "set-variant"; itemId: string; variantId: string; implement: string }
   | { type: "replace-exercise"; itemId: string; exerciseId: string; variantId?: string; implement?: string }
@@ -198,6 +198,7 @@ export async function activeWorkoutState(uid: string, gymId: string, sinceRevisi
 export async function canvasGet(uid: string, gymId: string, sinceRevision?: number, workoutId?: string) {
   if (workoutId) return workoutRecord(uid, workoutId, gymId);
   const state = await activeWorkoutState(uid, gymId, sinceRevision);
+  if ("unchanged" in state && state.unchanged) return state;
   if (!state.active) return null;
   const data = await resumeAnyWorkout(uid, gymId);
   return data ? { ...data, ...state } : state;
@@ -275,7 +276,14 @@ export async function patchWorkout(uid: string, sessionId: string, op: WorkoutPa
       }
       else (row as WorkoutSet & { completed?: boolean }).completed = Boolean(op.value);
     } else if (op.type === "add-series") {
-      workout.series.push({ exerciseId: item.baseExerciseId, ...(item.slotId ? { slotId: item.slotId } : {}), variantId: item.defaultVariantId, weight: 0, reps: 0 });
+      const prev = rows.at(-1);
+      workout.series.push({
+        exerciseId: item.baseExerciseId,
+        ...(item.slotId ? { slotId: item.slotId } : {}),
+        variantId: op.variantId ?? prev?.variantId ?? item.defaultVariantId,
+        weight: op.weight ?? prev?.weight ?? 0,
+        reps: op.reps ?? prev?.reps ?? 0,
+      });
     } else if (op.type === "remove-series") {
       const target = rows[op.seriesIndex];
       const index = target ? workout.series.indexOf(target) : -1;

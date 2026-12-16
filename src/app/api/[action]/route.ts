@@ -102,7 +102,9 @@ const workoutSaveInput = workoutRecordInput.extend({
 const workoutActiveInput = z.object({ uid: id.optional(), routineId: id.optional(), workoutId: id.optional(), sinceRevision: z.number().int().nonnegative().optional() });
 const workoutPatchInput = z.object({ uid: id.optional(), sessionId: id, op: z.discriminatedUnion("type", [
   z.object({ type: z.literal("set-series-field"), itemId: id, seriesIndex: z.number().int().min(0).max(40), field: z.enum(["weight", "reps", "completed"]), value: z.union([z.number(), z.boolean()]) }),
-  z.object({ type: z.literal("add-series"), itemId: id }),
+  z.object({ type: z.literal("add-series"), itemId: id,
+    weight: z.preprocess((value) => value === "" || value === null || value === undefined ? 0 : value, z.number().min(0).max(1500)).optional(),
+    reps: z.number().int().min(0).max(1000).optional(), variantId: id.optional() }),
   z.object({ type: z.literal("remove-series"), itemId: id, seriesIndex: z.number().int().min(0).max(40) }),
   z.object({ type: z.literal("set-variant"), itemId: id, variantId: id, implement: z.string().trim().max(100) }),
   z.object({ type: z.literal("replace-exercise"), itemId: id, exerciseId: id, variantId: id.optional(), implement: z.string().trim().max(100).optional() }),
