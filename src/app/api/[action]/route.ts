@@ -22,7 +22,7 @@ import { homeToken } from "@/server/home-access";
 import type { DateOnly } from "@/lib/models";
 import { isGoogleMapsUrl, maxReviewBackgroundBase64, prototypeRedirect } from "@/lib/reviews";
 import { reviewSettings, saveReview, saveReviewMaps } from "@/server/reviews";
-import { activeRoutineIds, activeWorkoutState, cancelWorkout, finishWorkout, getProgress, patchWorkout, resumeAnyWorkout, resumeWorkout, saveSeries, saveCollaborativeWorkoutRecord, saveWorkoutRecord, startWorkout, watchActiveWorkoutPersistent, workoutExerciseIds, workoutHistory, workoutRecord } from "@/server/training";
+import { activeRoutineIds, activeWorkoutState, cancelWorkout, canvasFinish, canvasGet, canvasPatch, canvasStart, finishWorkout, getProgress, patchWorkout, resumeAnyWorkout, resumeWorkout, saveSeries, saveCollaborativeWorkoutRecord, saveWorkoutRecord, startWorkout, watchActiveWorkoutPersistent, workoutExerciseIds, workoutHistory, workoutRecord } from "@/server/training";
 import { saveMemberPhoto, MAX_MEMBER_PHOTO_BYTES } from "@/server/member-photo";
 import { exerciseFavorites, setExerciseFavorite } from "@/server/exercise-favorites";
 import { createMachine, deleteMachine, listMachines, machinePublic, saveMachineExercises } from "@/server/machines";
@@ -99,13 +99,17 @@ const workoutSaveInput = workoutRecordInput.extend({
   revision: z.number().int().nonnegative(), saveKey: z.string().uuid(),
   rows: z.array(seriesInput.omit({ index: true, workoutId: true })).max(600),
 });
-const workoutActiveInput = z.object({ uid: id.optional(), routineId: id.optional(), sinceRevision: z.number().int().nonnegative().optional() });
+const workoutActiveInput = z.object({ uid: id.optional(), routineId: id.optional(), workoutId: id.optional(), sinceRevision: z.number().int().nonnegative().optional() });
 const workoutPatchInput = z.object({ uid: id.optional(), sessionId: id, op: z.discriminatedUnion("type", [
   z.object({ type: z.literal("set-series-field"), itemId: id, seriesIndex: z.number().int().min(0).max(40), field: z.enum(["weight", "reps", "completed"]), value: z.union([z.number(), z.boolean()]) }),
   z.object({ type: z.literal("add-series"), itemId: id }),
   z.object({ type: z.literal("remove-series"), itemId: id, seriesIndex: z.number().int().min(0).max(40) }),
   z.object({ type: z.literal("set-variant"), itemId: id, variantId: id, implement: z.string().trim().max(100) }),
+  z.object({ type: z.literal("replace-exercise"), itemId: id, exerciseId: id, variantId: id.optional(), implement: z.string().trim().max(100).optional() }),
+  z.object({ type: z.literal("remove-exercise"), itemId: id }),
+  z.object({ type: z.literal("add-exercise"), exerciseId: id, variantId: id.optional(), implement: z.string().trim().max(100).optional() }),
 ]) });
+const canvasFinishInput = z.object({ uid: id.optional(), sessionId: id, revision: z.number().int().nonnegative().optional(), saveKey: z.string().uuid().optional(), rows: z.array(seriesInput.omit({ index: true, workoutId: true })).max(600).optional() });
 function withAge<T extends { age?: number; birthYear?: number; dateOfBirth?: DateOnly | null }>(profile: T) {
   if (profile.dateOfBirth) {
     const [year, month, day] = profile.dateOfBirth.split("-").map(Number);
@@ -122,7 +126,7 @@ const staffActions = new Set([
   "admin", "member", "member-pin", "member-pin-save", "member-profile-save", "member-detail", "member-history", "member-delete", "member-ban", "members", "renew", "exercise", "exercise-delete", "exercise-media-reference",
   "routine", "routine-delete", "routine-member-preferences", "desk", "desk-day", "desk-month", "enroll-open", "enroll-pin", "enroll-close", "enroll-draft", "renewal-member",
   "review-settings", "review-save", "plans", "plan-save", "metrics", "exercise-global-catalog",
-  "staff-workout-history", "staff-workout-record", "staff-workout-save", "staff-workout-series", "staff-workout-finish", "staff-workout-exercise-ids", "staff-workout-active", "staff-workout-start", "staff-active-workouts", "workout-active", "workout-patch",
+  "staff-workout-history", "staff-workout-record", "staff-workout-save", "staff-workout-series", "staff-workout-finish", "staff-workout-exercise-ids", "staff-workout-active", "staff-workout-start", "staff-active-workouts", "workout-active", "workout-patch", "canvas-get", "canvas-start", "canvas-patch", "canvas-finish",
   "developer-member-preview", "developer-member-routine-save", "exercise-media-catalog",
   "gym-qr-rotate", "gym-links", "gym-links-save", "machines-list", "machine-create", "machine-delete", "machine-exercises-save",
 ]);
@@ -208,7 +212,7 @@ async function handle(request: NextRequest, action: string, input: unknown) {
   }
 
   if (role && action === "routine-suggestions") return routineSuggestions();
-  if (staffActions.has(action) && !("workout-active" === action || "workout-patch" === action) || role && (action === "workout-active" || action === "workout-patch")) {
+  if (staffActions.has(action) && !(action === "workout-active" || action === "workout-patch" || action.startsWith("canvas-")) || role && (action === "workout-active" || action === "workout-patch" || action.startsWith("canvas-"))) {
     if (!role) throw new RequestError(403, "Acceso exclusivo del equipo del gimnasio.");
     if (["gyms", "gym-save", "gym-logo-upload", "gym-logo-delete", "staff-accounts", "staff-save", "staff-key", "prototypes", "prototype-save", "prototype-delete", "review-save", "review-maps-save", "exercise-delete", "exercise-global-catalog", "gym-qr-rotate", "developer-member-preview", "developer-member-routine-save"].includes(action) && role !== "dev") {
       throw new RequestError(403, "Solo Desarrollo puede gestionar gimnasios y accesos del equipo.");
@@ -265,6 +269,27 @@ async function handle(request: NextRequest, action: string, input: unknown) {
         const { uid } = z.object({ uid: id }).parse(input);
         await member(uid, gymId);
         return workoutExerciseIds(uid, gymId);
+      }
+      case "canvas-get": {
+        const body = workoutActiveInput.extend({ uid: id }).parse(input);
+        await member(body.uid, gymId);
+        return canvasGet(body.uid, gymId, body.sinceRevision, body.workoutId);
+      }
+      case "canvas-start": {
+        const body = z.object({ uid: id, routineId: id, forceReplace: z.boolean().optional().default(false) }).parse(input);
+        await member(body.uid, gymId);
+        return canvasStart(body.uid, body.routineId, gymId, user.uid, role === "dev" ? "developer" : role, body.forceReplace);
+      }
+      case "canvas-patch": {
+        const body = workoutPatchInput.extend({ uid: id }).parse(input);
+        await member(body.uid, gymId);
+        return canvasPatch(body.uid, body.sessionId, body.op, gymId, user.uid);
+      }
+      case "canvas-finish": {
+        const body = canvasFinishInput.extend({ uid: id }).parse(input);
+        await member(body.uid, gymId);
+        if (body.rows && body.revision !== undefined && body.saveKey) return saveCollaborativeWorkoutRecord(body.uid, { workoutId: body.sessionId, rows: body.rows, revision: body.revision, saveKey: body.saveKey }, gymId);
+        return canvasFinish(body.uid, body.sessionId, gymId, user.uid, role === "dev" ? "developer" : role);
       }
       case "staff-workout-active": {
         const { uid, routineId } = z.object({ uid: id, routineId: id }).parse(input);
@@ -486,6 +511,23 @@ async function handle(request: NextRequest, action: string, input: unknown) {
       return memberAttendance(user.uid, gymId);
     }
     case "start": return startWorkout(user.uid, z.object({ routineId: id }).parse(input).routineId, gymId);
+    case "canvas-get": {
+      const body = workoutActiveInput.parse(input);
+      return canvasGet(user.uid, gymId, body.sinceRevision, body.workoutId);
+    }
+    case "canvas-start": {
+      const body = z.object({ routineId: id, forceReplace: z.boolean().optional().default(false) }).parse(input);
+      return canvasStart(user.uid, body.routineId, gymId, user.uid, "client", body.forceReplace);
+    }
+    case "canvas-patch": {
+      const body = workoutPatchInput.parse(input);
+      return canvasPatch(user.uid, body.sessionId, body.op, gymId, user.uid);
+    }
+    case "canvas-finish": {
+      const body = canvasFinishInput.parse(input);
+      if (body.rows && body.revision !== undefined && body.saveKey) return saveWorkoutRecord(user.uid, { workoutId: body.sessionId, rows: body.rows, revision: body.revision, saveKey: body.saveKey }, gymId, false);
+      return canvasFinish(user.uid, body.sessionId, gymId, user.uid, "client");
+    }
     case "workout-active": {
       const body = workoutActiveInput.parse(input);
       return body.routineId ? resumeWorkout(user.uid, body.routineId, gymId) : activeWorkoutState(user.uid, gymId, body.sinceRevision);
@@ -545,7 +587,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     if (action === "staff-save" || action === "staff-key") {
       const code = typeof error === "object" && error && "code" in error ? error.code : undefined;
       console.error("Error de gestión de claves", code ?? "unknown");
-    } else console.error("Error de GYMPRO", error);
+    } else console.error("[api]", action, error);
     return NextResponse.json({ message: "Hubo un problema de conexión. Volvé a intentar." }, { status: 500 });
   }
 }

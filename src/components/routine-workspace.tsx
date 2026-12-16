@@ -97,13 +97,16 @@ export function RoutineWorkspace({ data, api, refresh, memberId, initialTargetId
   useEffect(() => {
     if (!memberId) return;
     let active = true;
-    api<TrainingData | null>("workout-active-any").then((result) => {
+    const syncActiveWorkout = () => api<TrainingData | null>("canvas-get").then((result) => {
       if (!active) return;
       setOnlineTraining(result);
       setContinueTrainingId(result?.workout.routineId ?? "");
+      if (!result) { setHighlightRoutineId(""); void refresh(); }
     }).catch(() => { if (active) setOnlineTraining(null); });
-    return () => { active = false; };
-  }, [api, memberId]);
+    void syncActiveWorkout();
+    const timer = window.setInterval(syncActiveWorkout, 1800);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [api, memberId, refresh]);
 
   useEffect(() => {
     if (memberId && liveOpenRoutineId && data.routines.some(({ id }) => id === liveOpenRoutineId)) openTraining(liveOpenRoutineId);
@@ -312,7 +315,7 @@ export function RoutineWorkspace({ data, api, refresh, memberId, initialTargetId
       <p>Ya tenés un registro de entrenamiento abierto. Debés reanudarlo o cancelarlo antes de comenzar otra rutina.</p>
       <div className="dialog-actions">
         <button className="button button-primary" type="button" onClick={async () => {
-          try { await api("staff-workout-start", { uid: workoutConflict.requested.userId, routineId: workoutConflict.requested.id, forceReplace: true }); setWorkoutConflict(undefined); setRecordingRoutine(workoutConflict.requested); }
+          try { await api("canvas-start", { uid: workoutConflict.requested.userId, routineId: workoutConflict.requested.id, forceReplace: true }); setWorkoutConflict(undefined); setRecordingRoutine(workoutConflict.requested); }
           catch (reason) { setError(errorMessage(reason)); }
         }}>Cerrar actual e iniciar esta</button>
         <button className="button button-secondary" type="button" onClick={() => {

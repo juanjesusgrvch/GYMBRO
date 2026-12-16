@@ -307,7 +307,7 @@ function MemberDialog({ row, role, data, refresh, close, onDeleted, onAssignRout
 
   async function openMemberRoutine(routine: Routine) {
     try {
-      const active = await api<TrainingData | null>("staff-workout-active", { uid: row.id, routineId: routine.id });
+      const active = await api<TrainingData | null>("canvas-get", { uid: row.id, routineId: routine.id });
       if (active && active.workout.routineId !== routine.id) setRoutineConflict({ active: active.workout, requested: routine });
       else setTraining(routine);
     } catch (reason) { setError(errorMessage(reason)); }
@@ -405,7 +405,7 @@ function MemberDialog({ row, role, data, refresh, close, onDeleted, onAssignRout
       <p>Ya hay una sesión activa. Elegí si querés continuarla o cerrar la actual para iniciar esta rutina.</p>
       <div className="dialog-actions">
         <button className="button button-primary" type="button" onClick={() => void run("routine", async () => {
-          await api("staff-workout-start", { uid: row.id, routineId: routineConflict.requested.id, forceReplace: true });
+          await api("canvas-start", { uid: row.id, routineId: routineConflict.requested.id, forceReplace: true });
           setRoutineConflict(undefined); setTraining(routineConflict.requested);
         })}>Cerrar actual e iniciar esta</button>
         <button className="button button-secondary" type="button" onClick={() => {

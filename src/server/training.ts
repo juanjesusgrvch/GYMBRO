@@ -37,7 +37,10 @@ export type WorkoutPatch =
   | { type: "set-series-field"; itemId: string; seriesIndex: number; field: "weight" | "reps" | "completed"; value: number | boolean }
   | { type: "add-series"; itemId: string }
   | { type: "remove-series"; itemId: string; seriesIndex: number }
-  | { type: "set-variant"; itemId: string; variantId: string; implement: string };
+  | { type: "set-variant"; itemId: string; variantId: string; implement: string }
+  | { type: "replace-exercise"; itemId: string; exerciseId: string; variantId?: string; implement?: string }
+  | { type: "remove-exercise"; itemId: string }
+  | { type: "add-exercise"; exerciseId: string; variantId?: string; implement?: string };
 
 export async function activeRoutineIds(gymId = defaultGymId): Promise<Record<string, string>> {
   const snapshot = await gymCollection(gymId, "activeWorkouts").get();
@@ -55,6 +58,9 @@ export async function startWorkout(uid: string, routineId: string, gymId = defau
   const workouts = gymCollection(gymId, "workoutLogs");
   const fresh = workouts.doc();
   const workout = await store.runTransaction(async (tx) => {
+    let replacedWorkoutRef;
+    let replacedActiveRef;
+    let replacedRevision = 0;
     const existingActives = await tx.get(gymCollection(gymId, "activeWorkouts").where("userId", "==", uid).limit(10));
     for (const existingActive of existingActives.docs) {
       const existingId = existingActive.get("workoutId") as string | undefined;
@@ -67,8 +73,9 @@ export async function startWorkout(uid: string, routineId: string, gymId = defau
         return { conflict: true as const, activeWorkout: serializeWorkout(existing) };
       }
       if (existing.routineId !== routineId && actorUid !== uid && forceReplace) {
-        tx.update(workouts.doc(existingId), { finished: true, closedByRole: actorRole, closedReason: "replaced_by_staff", revision: (existing.revision ?? 0) + 1, updatedAt: Timestamp.now() });
-        tx.delete(existingActive.ref);
+        replacedWorkoutRef = workouts.doc(existingId);
+        replacedActiveRef = existingActive.ref;
+        replacedRevision = existing.revision ?? 0;
         continue;
       }
       return Object.assign(existing, { __live: { alreadyActive: true, ownerUid, ownerRole, canEdit: ownerUid === actorUid } satisfies LiveMeta });
@@ -79,10 +86,12 @@ export async function startWorkout(uid: string, routineId: string, gymId = defau
     if (activeDoc.exists) {
       const current = (await tx.get(workouts.doc(activeDoc.get("workoutId")))).data() as StoredWorkout | undefined;
       if (current && !current.finished && current.userId === uid) {
-        if ((activeDoc.get("editorUid") ?? uid) !== actorUid) throw new RequestError(409, "Este entrenamiento ya está abierto por otra persona. Podés observar los cambios en vivo.");
+        if ((activeDoc.get("editorUid") ?? uid) !== actorUid) throw new RequestError(409, "Este entrenamiento ya está abierto por otra persona.");
         return current;
       }
     }
+    if (replacedWorkoutRef) tx.update(replacedWorkoutRef, { finished: true, closedByRole: actorRole, closedReason: "replaced_by_staff", revision: replacedRevision + 1, updatedAt: Timestamp.now() });
+    if (replacedActiveRef) tx.delete(replacedActiveRef);
     const next: StoredWorkout = {
       id: fresh.id, userId: uid, routineId, date: Timestamp.now(), exercises: [],
       series: [], finished: false, revision: 1, routineSnapshot: routine,
@@ -186,6 +195,29 @@ export async function activeWorkoutState(uid: string, gymId: string, sinceRevisi
   return { unchanged: false, active: { ...sessionView(workout, activeDoc), revision } };
 }
 
+export async function canvasGet(uid: string, gymId: string, sinceRevision?: number, workoutId?: string) {
+  if (workoutId) return workoutRecord(uid, workoutId, gymId);
+  const state = await activeWorkoutState(uid, gymId, sinceRevision);
+  if (!state.active) return null;
+  const data = await resumeAnyWorkout(uid, gymId);
+  return data ? { ...data, ...state } : state;
+}
+
+export async function canvasStart(uid: string, routineId: string, gymId: string, actorUid: string, actorRole: string, forceReplace = false) {
+  return startWorkout(uid, routineId, gymId, actorUid, actorRole, forceReplace);
+}
+
+export async function canvasPatch(uid: string, sessionId: string, op: WorkoutPatch, gymId: string, actorUid: string) {
+  return patchWorkout(uid, sessionId, op, gymId, actorUid);
+}
+
+export async function canvasFinish(uid: string, sessionId: string, gymId: string, actorUid: string, actorRole: string) {
+  const active = await activeWorkout(uid, "", gymId).get();
+  const workoutId = active.get("workoutId") as string | undefined;
+  if (active.get("sessionId") !== sessionId || !workoutId) return { alreadyFinished: true };
+  return finishWorkout(uid, workoutId, gymId, actorUid, actorRole);
+}
+
 export async function patchWorkout(uid: string, sessionId: string, op: WorkoutPatch, gymId: string, actorUid = uid) {
   const activeRef = activeWorkout(uid, "", gymId);
   return db().runTransaction(async (tx) => {
@@ -198,6 +230,26 @@ export async function patchWorkout(uid: string, sessionId: string, op: WorkoutPa
       return { alreadyFinished: true } as const;
     }
     if (workout.finished) return { alreadyFinished: true } as const;
+    if (op.type === "add-exercise") {
+      const [global, legacy] = await tx.getAll(...exerciseRefs(op.exerciseId, gymId));
+      const exercise = readExercise(global, legacy);
+      if (!exercise) throw new RequestError(404, "Ejercicio inexistente en el catálogo.");
+      const variant = exercise.variants.find((entry) => entry.variantId === op.variantId) ?? exercise.variants[0];
+      workout.routineSnapshot.exercises.push({ baseExerciseId: exercise.id, defaultVariantId: variant.variantId,
+        nameSnapshot: exercise.name, targetSets: 1, exerciseSnapshot: exercise });
+      const nextRevision = (workout.revision ?? 1) + 1;
+      const updatedAt = Timestamp.now();
+      workout.revision = nextRevision; workout.updatedAt = updatedAt;
+      tx.update(ref, { routineSnapshot: workout.routineSnapshot, revision: nextRevision, updatedAt });
+      tx.update(activeRef, { revision: nextRevision, updatedAt: Date.now() });
+      return { revision: nextRevision, active: sessionView(workout, activeDoc) };
+    }
+    let catalogExercise;
+    if (op.type === "replace-exercise") {
+      const [global, legacy] = await tx.getAll(...exerciseRefs(op.exerciseId, gymId));
+      catalogExercise = readExercise(global, legacy);
+      if (!catalogExercise) throw new RequestError(404, "Ejercicio inexistente en el catálogo.");
+    }
     const item = workout.routineSnapshot.exercises.find((entry) => (entry.slotId ?? entry.baseExerciseId) === op.itemId);
     if (!item) throw new RequestError(404, "Ejercicio inexistente en la sesión.");
     const rows = workout.series.filter((set) => set.exerciseId === item.baseExerciseId && set.slotId === item.slotId);
@@ -206,19 +258,29 @@ export async function patchWorkout(uid: string, sessionId: string, op: WorkoutPa
       if (!row) throw new RequestError(400, "Serie inexistente.");
       if (op.field === "weight") row.weight = Number(op.value);
       else if (op.field === "reps") row.reps = Number(op.value);
+      else (row as WorkoutSet & { completed?: boolean }).completed = Boolean(op.value);
     } else if (op.type === "add-series") {
       workout.series.push({ exerciseId: item.baseExerciseId, ...(item.slotId ? { slotId: item.slotId } : {}), variantId: item.defaultVariantId, weight: 0, reps: 0 });
     } else if (op.type === "remove-series") {
       const target = workout.series.findIndex((set) => set.exerciseId === item.baseExerciseId && set.slotId === item.slotId);
       const index = workout.series.findIndex((set, position) => set.exerciseId === item.baseExerciseId && set.slotId === item.slotId && position === target + op.seriesIndex);
       if (index >= 0) workout.series.splice(index, 1);
-    } else {
+    } else if (op.type === "set-variant") {
       for (const set of workout.series) if (set.exerciseId === item.baseExerciseId && set.slotId === item.slotId) set.variantId = op.variantId;
+    } else if (op.type === "replace-exercise") {
+      const index = workout.routineSnapshot.exercises.indexOf(item);
+      const variant = catalogExercise!.variants.find((entry) => entry.variantId === op.variantId) ?? catalogExercise!.variants[0];
+      workout.series = workout.series.filter((set) => set.exerciseId !== item.baseExerciseId || set.slotId !== item.slotId);
+      workout.routineSnapshot.exercises[index] = { ...item, baseExerciseId: catalogExercise!.id, defaultVariantId: variant.variantId,
+        nameSnapshot: catalogExercise!.name, exerciseSnapshot: catalogExercise! };
+    } else if (op.type === "remove-exercise") {
+      workout.routineSnapshot.exercises = workout.routineSnapshot.exercises.filter((entry) => entry !== item);
+      workout.series = workout.series.filter((set) => set.exerciseId !== item.baseExerciseId || set.slotId !== item.slotId);
     }
     const nextRevision = (workout.revision ?? 1) + 1;
     const updatedAt = Timestamp.now();
     workout.revision = nextRevision; workout.updatedAt = updatedAt;
-    tx.update(ref, { series: workout.series, revision: nextRevision, updatedAt });
+    tx.update(ref, { routineSnapshot: workout.routineSnapshot, series: workout.series, revision: nextRevision, updatedAt });
     tx.update(activeRef, { revision: nextRevision, updatedAt: Date.now() });
     return { revision: nextRevision, active: sessionView(workout, activeDoc) };
   });
@@ -331,21 +393,24 @@ export async function saveCollaborativeWorkoutRecord(uid: string, input: { worko
     if (log.finished) return { ...serializeWorkout(log), alreadyFinished: true };
     const mergedSeries = [...log.series];
     for (const row of input.rows) {
-      if (!mergedSeries.some((set) => set.exerciseId === row.exerciseId && set.slotId === row.slotId
-        && set.variantId === row.variantId && set.weight === row.weight && set.reps === row.reps)) mergedSeries.push(row);
+      const safeRow = { ...row, weight: Number.isFinite(row.weight) ? row.weight : 0 };
+      if (!mergedSeries.some((set) => set.exerciseId === safeRow.exerciseId && set.slotId === safeRow.slotId
+        && set.variantId === safeRow.variantId && set.weight === safeRow.weight && set.reps === safeRow.reps)) mergedSeries.push(safeRow);
     }
-    const mergedExercises = [...log.exercises];
+    const mergedExercises = (log.exercises ?? []).map((group) => ({
+      ...group, sets: (group.sets ?? []).filter((set) => Number.isFinite(set.weight) && Number.isFinite(set.reps)),
+    }));
     for (const row of input.rows) {
       const group = mergedExercises.find((entry) => entry.exerciseId === row.exerciseId && entry.slotId === row.slotId && entry.variantId === row.variantId);
-      const set = { weight: row.weight, reps: row.reps };
+      const set = { weight: Number.isFinite(row.weight) ? row.weight : 0, reps: row.reps };
       if (group && !group.sets.some((item) => item.weight === set.weight && item.reps === set.reps)) group.sets.push(set);
       else if (!group) mergedExercises.push({ exerciseId: row.exerciseId, variantId: row.variantId, ...(row.slotId ? { slotId: row.slotId } : {}), variantNameSnapshot: row.variantId, sets: [set] });
     }
     const updatedAt = Timestamp.now();
     const fields = { series: mergedSeries, exercises: mergedExercises, finished: true, revision: Math.max(log.revision ?? 0, input.revision) + 1, lastSaveKey: input.saveKey, updatedAt };
-    tx.update(ref, fields);
     const active = activeWorkout(uid, log.routineId, gymId);
     const activeDoc = await tx.get(active);
+    tx.update(ref, fields);
     if (activeDoc.get("workoutId") === input.workoutId) tx.delete(active);
     return serializeWorkout({ ...log, ...fields });
   });

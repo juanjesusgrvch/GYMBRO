@@ -448,6 +448,13 @@ test("QR, inscripciones y permisos aislados por gimnasio", async () => {
     index: 0, weight: 30, reps: 10,
   }, homeSession);
   assert.equal(updated.series.length, 1);
+  const staffActiveSave = await request<WorkoutLog>("staff-workout-save", {
+    uid: userId, workoutId: training.workout.id, revision: updated.revision, saveKey: randomUUID(),
+    rows: [{ exerciseId: exercise.id, variantId: catalog.exercises.find(({ id }) => id === exercise.id)!.variants[0].variantId,
+      reps: 5 }],
+  }, instructorToken);
+  assert.equal(staffActiveSave.series.at(-1)?.weight, 0);
+  assert.equal((await request<WorkoutLog>("workout-record", { workoutId: training.workout.id }, homeSession)).series.at(-1)?.reps, 5);
   assert.equal((await gymCollection(gymId, "attendanceLogs").get()).size, 1);
 
   const ownRoutine = { routineName: "Propia", userId: "otro-socio", exercises: training.routine.exercises };

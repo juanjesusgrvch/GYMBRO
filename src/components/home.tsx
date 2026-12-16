@@ -121,7 +121,7 @@ function MemberHome({ sessionId, uid, gymId, mode }: { sessionId: string; uid: s
   useEffect(() => {
     if (!data) return;
     let active = true;
-    const poll = () => void request<TrainingData | null>("workout-active-any").then((next) => {
+    const poll = () => void request<TrainingData | null>("canvas-get").then((next) => {
       if (!active) return;
       const nextId = next?.workout.routineId ?? "";
       const previousId = previousLiveRoutine.current;
