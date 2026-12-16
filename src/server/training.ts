@@ -181,27 +181,47 @@ function sessionView(workout: StoredWorkout, active: FirebaseFirestore.DocumentS
   };
 }
 
-export async function activeWorkoutState(uid: string, gymId: string, sinceRevision?: number) {
+async function readActiveWorkout(uid: string, gymId: string, sinceRevision?: number, isStaff = false) {
   const activeRef = activeWorkout(uid, "", gymId);
   const activeDoc = await activeRef.get();
-  if (!activeDoc.exists || activeDoc.get("status") === "finished") return { active: null, lastClosed: activeDoc.exists ? sessionView((await gymCollection(gymId, "workoutLogs").doc(activeDoc.get("workoutId") as string).get()).data() as StoredWorkout, activeDoc) : null };
+  if (!activeDoc.exists || activeDoc.get("status") === "finished") return { state: { active: null } as const };
+
+  const now = Date.now();
+  const staffWatchingUntil = Number(activeDoc.get("staffWatchingUntil") ?? 0);
+  if (isStaff && staffWatchingUntil < now + 5000) {
+    await activeRef.update({ staffWatchingUntil: now + 15000 });
+  }
+  const collaborative = isStaff || staffWatchingUntil > now;
+  const revision = Number(activeDoc.get("revision") ?? 1);
+  if (sinceRevision !== undefined && revision === sinceRevision) {
+    return { state: { unchanged: true, revision: sinceRevision, collaborative } as const };
+  }
+
   const workoutId = activeDoc.get("workoutId") as string | undefined;
-  if (!workoutId) return { active: null, lastClosed: null };
+  if (!workoutId) return { state: { active: null } as const };
   const workoutDoc = await gymCollection(gymId, "workoutLogs").doc(workoutId).get();
   const workout = workoutDoc.data() as StoredWorkout | undefined;
-  if (!workout || workout.finished) return { active: null, lastClosed: null };
-  const revision = workout.revision ?? Number(activeDoc.get("revision") ?? 1);
-  if (sinceRevision === revision) return { unchanged: true, revision };
-  return { unchanged: false, active: { ...sessionView(workout, activeDoc), revision } };
+  if (!workout || workout.finished) return { state: { active: null } as const };
+  const ownerUid = (activeDoc.get("ownerUid") ?? activeDoc.get("editorUid") ?? uid) as string;
+  const ownerRole = (activeDoc.get("ownerRole") ?? (ownerUid === uid ? "member" : "instructor")) as string;
+  return {
+    state: { unchanged: false, active: { ...sessionView(workout, activeDoc), revision }, collaborative } as const,
+    workout,
+    live: { alreadyActive: true, ownerUid, ownerRole, canEdit: ownerUid === uid } satisfies LiveMeta,
+  };
 }
 
-export async function canvasGet(uid: string, gymId: string, sinceRevision?: number, workoutId?: string) {
+export async function activeWorkoutState(uid: string, gymId: string, sinceRevision?: number, isStaff = false) {
+  const snapshot = await readActiveWorkout(uid, gymId, sinceRevision, isStaff);
+  return snapshot.state;
+}
+
+export async function canvasGet(uid: string, gymId: string, sinceRevision?: number, workoutId?: string, isStaff = false) {
   if (workoutId) return workoutRecord(uid, workoutId, gymId);
-  const state = await activeWorkoutState(uid, gymId, sinceRevision);
-  if ("unchanged" in state && state.unchanged) return state;
-  if (!state.active) return null;
-  const data = await resumeAnyWorkout(uid, gymId);
-  return data ? { ...data, ...state } : state;
+  const snapshot = await readActiveWorkout(uid, gymId, sinceRevision, isStaff);
+  if (!snapshot.workout) return snapshot.state;
+  const data = await trainingData(snapshot.workout, gymId, snapshot.live);
+  return { ...data, ...snapshot.state };
 }
 
 export async function canvasStart(uid: string, routineId: string, gymId: string, actorUid: string, actorRole: string, forceReplace = false) {

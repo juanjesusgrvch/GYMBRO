@@ -59,6 +59,9 @@ export function RoutineWorkspace({ data, api, refresh, memberId, initialTargetId
   const [highlightRoutineId, setHighlightRoutineId] = useState("");
   const [activeRoutineIds, setActiveRoutineIds] = useState<Record<string, string>>({});
   const [workoutConflict, setWorkoutConflict] = useState<{ activeRoutineId: string; requested: Routine }>();
+  const refreshRef = useRef(refresh);
+  refreshRef.current = refresh;
+  const hadOnlineRef = useRef(false);
   const savedJustNow = useRef(false);
   const cancelledJustNow = useRef(false);
   const editor = useRef<HTMLDivElement>(null);
@@ -97,16 +100,24 @@ export function RoutineWorkspace({ data, api, refresh, memberId, initialTargetId
   useEffect(() => {
     if (!memberId) return;
     let active = true;
-    const syncActiveWorkout = () => api<TrainingData | null>("canvas-get").then((result) => {
-      if (!active) return;
-      setOnlineTraining(result);
-      setContinueTrainingId(result?.workout.routineId ?? "");
-      if (!result) { setHighlightRoutineId(""); void refresh(); }
-    }).catch(() => { if (active) setOnlineTraining(null); });
+    const syncActiveWorkout = () => {
+      if (document.visibilityState !== "visible") return;
+      void api<TrainingData | null>("canvas-get").then((result) => {
+        if (!active) return;
+        setOnlineTraining(result);
+        setContinueTrainingId(result?.workout.routineId ?? "");
+        if (result) hadOnlineRef.current = true;
+        else if (hadOnlineRef.current) {
+          hadOnlineRef.current = false;
+          setHighlightRoutineId("");
+          void refreshRef.current();
+        }
+      }).catch(() => { if (active) setOnlineTraining(null); });
+    };
     void syncActiveWorkout();
-    const timer = window.setInterval(syncActiveWorkout, 1800);
+    const timer = window.setInterval(syncActiveWorkout, 10000);
     return () => { active = false; window.clearInterval(timer); };
-  }, [api, memberId, refresh]);
+  }, [api, memberId]);
 
   useEffect(() => {
     if (memberId && liveOpenRoutineId && data.routines.some(({ id }) => id === liveOpenRoutineId)) openTraining(liveOpenRoutineId);
@@ -115,10 +126,15 @@ export function RoutineWorkspace({ data, api, refresh, memberId, initialTargetId
   useEffect(() => {
     if (memberId) return;
     let active = true;
-    const refreshActive = () => void api<Record<string, string>>("staff-active-workouts").then((result) => { if (active) setActiveRoutineIds(result); }).catch(() => {});
+    const refreshActive = () => {
+      if (document.visibilityState !== "visible") return;
+      void api<Record<string, string>>("staff-active-workouts").then((result) => { if (active) setActiveRoutineIds(result); }).catch(() => {});
+    };
+    const onVisibilityChange = () => { if (document.visibilityState === "visible") refreshActive(); };
+    document.addEventListener("visibilitychange", onVisibilityChange);
     refreshActive();
-    const timer = window.setInterval(refreshActive, 2500);
-    return () => { active = false; window.clearInterval(timer); };
+    const timer = window.setInterval(refreshActive, 8000);
+    return () => { active = false; window.clearInterval(timer); document.removeEventListener("visibilitychange", onVisibilityChange); };
   }, [api, memberId]);
 
   function openTraining(id: string) {

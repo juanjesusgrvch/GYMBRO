@@ -275,7 +275,7 @@ async function handle(request: NextRequest, action: string, input: unknown) {
       case "canvas-get": {
         const body = workoutActiveInput.extend({ uid: id }).parse(input);
         await member(body.uid, gymId);
-        return canvasGet(body.uid, gymId, body.sinceRevision, body.workoutId);
+        return canvasGet(body.uid, gymId, body.sinceRevision, body.workoutId, true);
       }
       case "canvas-start": {
         const body = z.object({ uid: id, routineId: id, forceReplace: z.boolean().optional().default(false) }).parse(input);
@@ -515,7 +515,7 @@ async function handle(request: NextRequest, action: string, input: unknown) {
     case "start": return startWorkout(user.uid, z.object({ routineId: id }).parse(input).routineId, gymId);
     case "canvas-get": {
       const body = workoutActiveInput.parse(input);
-      return canvasGet(user.uid, gymId, body.sinceRevision, body.workoutId);
+      return canvasGet(user.uid, gymId, body.sinceRevision, body.workoutId, false);
     }
     case "canvas-start": {
       const body = z.object({ routineId: id, forceReplace: z.boolean().optional().default(false) }).parse(input);

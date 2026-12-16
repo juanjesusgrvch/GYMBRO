@@ -16,6 +16,7 @@ import { showPolishedToast } from "./ui/halo-toast";
 
 type DraftSet = { weight: string; reps: string; variantId: string };
 type Draft = Record<string, DraftSet[]>;
+type CanvasGetResponse = (TrainingData & { collaborative?: boolean }) | { active: null; collaborative?: boolean } | { unchanged: true; revision: number; collaborative: boolean } | null;
 type CanvasPatch =
   | { type: "set-series-field"; itemId: string; seriesIndex: number; field: "weight" | "reps"; value: number }
   | { type: "add-series"; itemId: string; weight?: number; reps?: number; variantId?: string }
@@ -39,6 +40,7 @@ export function WorkoutRecordDialog({ api, routine, catalog, record, staffUid, c
 }) {
   const [data, setData] = useState<TrainingData>();
   const revisionRef = useRef(0);
+  const collaborativeRef = useRef(Boolean(staffUid));
   const [loading, setLoading] = useState(true);
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -51,10 +53,11 @@ export function WorkoutRecordDialog({ api, routine, catalog, record, staffUid, c
   useEffect(() => {
     let current = true;
     const action = "canvas-get";
-    void api<TrainingData | null>(action, record ? { workoutId: record, uid: staffUid } : { routineId, uid: staffUid })
+    void api<CanvasGetResponse>(action, record ? { workoutId: record, uid: staffUid } : { routineId, uid: staffUid })
       .then((result) => {
         if (!current) return;
-        if (result) { revisionRef.current = result.workout.revision ?? 0; setData(result); setEditing(!result.workout.finished); }
+        collaborativeRef.current = Boolean(result?.collaborative);
+        if (result && "workout" in result) { revisionRef.current = result.workout.revision ?? 0; setData(result); setEditing(!result.workout.finished); }
       }).catch((reason) => { if (current) setError(errorMessage(reason)); })
       .finally(() => { if (current) setLoading(false); });
     return () => { current = false; };
@@ -66,20 +69,24 @@ export function WorkoutRecordDialog({ api, routine, catalog, record, staffUid, c
     if (record || (data?.workout.finished ?? false) || (!staffUid && !data)) return;
     let active = true;
     let timer: number | undefined;
+    let inFlight = false;
     const schedule = () => {
-      if (active && document.visibilityState === "visible") {
-        timer = window.setTimeout(() => { timer = undefined; void poll(); }, 1000);
+      if (active && !inFlight && timer === undefined && document.visibilityState === "visible") {
+        const delay = staffUid || collaborativeRef.current ? 1500 : 8000;
+        timer = window.setTimeout(() => { timer = undefined; void poll(); }, delay);
       }
     };
     const poll = async () => {
-      if (!active || document.visibilityState !== "visible") return;
+      if (!active || inFlight || document.visibilityState !== "visible") return;
+      inFlight = true;
       try {
-        const next = await api<TrainingData | null | { unchanged: true; revision: number }>("canvas-get", staffUid
+        const next = await api<CanvasGetResponse>("canvas-get", staffUid
           ? { routineId, uid: staffUid, sinceRevision: revisionRef.current }
           : { routineId, sinceRevision: revisionRef.current });
         if (!active) return;
+        collaborativeRef.current = Boolean(next?.collaborative);
         if (next && "unchanged" in next) return;
-        if (!next || next.workout.finished) {
+        if (!next || !("workout" in next) || next.workout.finished) {
           if (data) { showPolishedToast({ title: "Sesión finalizada", description: "El entrenamiento activo fue cerrado.", duration: 4200 }); close(); }
           return;
         }
@@ -87,10 +94,17 @@ export function WorkoutRecordDialog({ api, routine, catalog, record, staffUid, c
         setData((current) => current ? { ...current, live: next.live, workout: { ...current.workout, series: next.workout.series, exercises: next.workout.exercises, revision: next.workout.revision, updatedAt: next.workout.updatedAt, finished: next.workout.finished } } : next);
         setLoading(false); setError("");
       } catch { /* The next visible poll retries transient failures. */ }
-      finally { schedule(); }
+      finally { inFlight = false; schedule(); }
     };
     const onVisibilityChange = () => {
-      if (document.visibilityState === "visible" && timer === undefined) schedule();
+      if (document.visibilityState !== "visible") {
+        if (timer !== undefined) window.clearTimeout(timer);
+        timer = undefined;
+        return;
+      }
+      if (timer !== undefined) window.clearTimeout(timer);
+      timer = undefined;
+      void poll();
     };
     document.addEventListener("visibilitychange", onVisibilityChange);
     schedule();
