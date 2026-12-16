@@ -254,18 +254,34 @@ export async function patchWorkout(uid: string, sessionId: string, op: WorkoutPa
     if (!item) throw new RequestError(404, "Ejercicio inexistente en la sesión.");
     const rows = workout.series.filter((set) => set.exerciseId === item.baseExerciseId && set.slotId === item.slotId);
     if (op.type === "set-series-field") {
+      while (rows.length <= op.seriesIndex) {
+        const row = {
+          exerciseId: item.baseExerciseId,
+          ...(item.slotId ? { slotId: item.slotId } : {}),
+          variantId: rows[0]?.variantId ?? item.defaultVariantId,
+          weight: 0,
+          reps: 0,
+        };
+        workout.series.push(row);
+        rows.push(row);
+      }
       const row = rows[op.seriesIndex];
-      if (!row) throw new RequestError(400, "Serie inexistente.");
-      if (op.field === "weight") row.weight = Number(op.value);
-      else if (op.field === "reps") row.reps = Number(op.value);
+      if (op.field === "weight") {
+        const weight = Number(op.value);
+        row.weight = Number.isFinite(weight) ? weight : 0;
+      } else if (op.field === "reps") {
+        const reps = Number(op.value);
+        row.reps = Number.isFinite(reps) ? Math.max(0, Math.trunc(reps)) : 0;
+      }
       else (row as WorkoutSet & { completed?: boolean }).completed = Boolean(op.value);
     } else if (op.type === "add-series") {
       workout.series.push({ exerciseId: item.baseExerciseId, ...(item.slotId ? { slotId: item.slotId } : {}), variantId: item.defaultVariantId, weight: 0, reps: 0 });
     } else if (op.type === "remove-series") {
-      const target = workout.series.findIndex((set) => set.exerciseId === item.baseExerciseId && set.slotId === item.slotId);
-      const index = workout.series.findIndex((set, position) => set.exerciseId === item.baseExerciseId && set.slotId === item.slotId && position === target + op.seriesIndex);
+      const target = rows[op.seriesIndex];
+      const index = target ? workout.series.indexOf(target) : -1;
       if (index >= 0) workout.series.splice(index, 1);
     } else if (op.type === "set-variant") {
+      item.defaultVariantId = op.variantId;
       for (const set of workout.series) if (set.exerciseId === item.baseExerciseId && set.slotId === item.slotId) set.variantId = op.variantId;
     } else if (op.type === "replace-exercise") {
       const index = workout.routineSnapshot.exercises.indexOf(item);
@@ -384,34 +400,43 @@ export async function saveWorkoutRecord(uid: string, { workoutId, rows, revision
 
 export async function saveCollaborativeWorkoutRecord(uid: string, input: { workoutId: string; rows: RecordedSet[]; revision: number; saveKey: string }, gymId: string) {
   const ref = gymCollection(gymId, "workoutLogs").doc(input.workoutId);
-  const current = await ref.get();
-  if (current.get("finished") === true) return saveWorkoutRecord(uid, input, gymId, true);
   return db().runTransaction(async (tx) => {
     const doc = await tx.get(ref);
     const log = doc.data() as StoredWorkout | undefined;
-    if (!log || log.userId !== uid) throw new RequestError(404, "Workout not found.");
+    if (!log || log.userId !== uid) throw new RequestError(404, "Entrenamiento inexistente.");
     if (log.finished) return { ...serializeWorkout(log), alreadyFinished: true };
-    const mergedSeries = [...log.series];
-    for (const row of input.rows) {
-      const safeRow = { ...row, weight: Number.isFinite(row.weight) ? row.weight : 0 };
-      if (!mergedSeries.some((set) => set.exerciseId === safeRow.exerciseId && set.slotId === safeRow.slotId
-        && set.variantId === safeRow.variantId && set.weight === safeRow.weight && set.reps === safeRow.reps)) mergedSeries.push(safeRow);
-    }
-    const mergedExercises = (log.exercises ?? []).map((group) => ({
-      ...group, sets: (group.sets ?? []).filter((set) => Number.isFinite(set.weight) && Number.isFinite(set.reps)),
-    }));
-    for (const row of input.rows) {
-      const group = mergedExercises.find((entry) => entry.exerciseId === row.exerciseId && entry.slotId === row.slotId && entry.variantId === row.variantId);
-      const set = { weight: Number.isFinite(row.weight) ? row.weight : 0, reps: row.reps };
-      if (group && !group.sets.some((item) => item.weight === set.weight && item.reps === set.reps)) group.sets.push(set);
-      else if (!group) mergedExercises.push({ exerciseId: row.exerciseId, variantId: row.variantId, ...(row.slotId ? { slotId: row.slotId } : {}), variantNameSnapshot: row.variantId, sets: [set] });
-    }
+    const groups = new Map<string, StoredWorkout["exercises"][number]>();
+    const series = input.rows.map((row) => {
+      const routineItem = log.routineSnapshot.exercises.find((item) =>
+        item.baseExerciseId === row.exerciseId && item.slotId === row.slotId);
+      if (!routineItem) throw new RequestError(400, "RevisÃ¡ las series y las variantes de la rutina.");
+      const weight = Number.isFinite(row.weight) ? row.weight : 0;
+      const unit = seriesUnit(routineItem.setGoal);
+      const set = { weight, reps: row.reps, ...(unit ? { unit } : {}) };
+      const groupKey = JSON.stringify([row.exerciseId, row.slotId ?? "", row.variantId]);
+      const variant = routineItem.exerciseSnapshot?.variants.find((entry) => entry.variantId === row.variantId);
+      const group = groups.get(groupKey) ?? {
+        exerciseId: row.exerciseId,
+        variantId: row.variantId,
+        variantNameSnapshot: variant ? variantLabel(variant) : row.variantId,
+        ...(row.slotId ? { slotId: row.slotId } : {}),
+        sets: [],
+      };
+      group.sets.push(set);
+      groups.set(groupKey, group);
+      return {
+        exerciseId: row.exerciseId,
+        variantId: row.variantId,
+        ...(row.slotId ? { slotId: row.slotId } : {}),
+        ...set,
+      };
+    });
     const updatedAt = Timestamp.now();
-    const fields = { series: mergedSeries, exercises: mergedExercises, finished: true, revision: Math.max(log.revision ?? 0, input.revision) + 1, lastSaveKey: input.saveKey, updatedAt };
+    const fields = { series, exercises: [...groups.values()], finished: true, revision: Math.max(log.revision ?? 0, input.revision) + 1, lastSaveKey: input.saveKey, updatedAt };
     const active = activeWorkout(uid, log.routineId, gymId);
     const activeDoc = await tx.get(active);
+    if (activeDoc.exists && activeDoc.get("workoutId") === input.workoutId) tx.delete(active);
     tx.update(ref, fields);
-    if (activeDoc.get("workoutId") === input.workoutId) tx.delete(active);
     return serializeWorkout({ ...log, ...fields });
   });
 }
@@ -518,7 +543,7 @@ export async function saveSeries(uid: string, input: SeriesInput, gymId = defaul
   });
 }
 
-export async function finishWorkout(uid: string, workoutId: string, gymId = defaultGymId, actorUid = uid, actorRole = actorUid === uid ? "member" : "instructor") {
+export async function finishWorkout(uid: string, workoutId: string, gymId = defaultGymId, _actorUid = uid, actorRole = _actorUid === uid ? "member" : "instructor") {
   const store = db();
   const ref = gymCollection(gymId, "workoutLogs").doc(workoutId);
   const result = await store.runTransaction(async (tx) => {
@@ -527,48 +552,9 @@ export async function finishWorkout(uid: string, workoutId: string, gymId = defa
     if (log.finished) return { finished: true, alreadyFinished: true };
     const active = activeWorkout(uid, log.routineId, gymId);
     const activeDoc = await tx.get(active);
-    const ownerUid = (activeDoc.get("ownerUid") ?? activeDoc.get("editorUid") ?? uid) as string;
-    if (activeDoc.exists && ownerUid !== actorUid) throw new RequestError(409, "Esta sesiÃ³n estÃ¡ siendo registrada por otra persona. EstÃ¡s en modo observaciÃ³n.");
     if (activeDoc.get("workoutId") === workoutId) tx.delete(active);
     tx.update(ref, { finished: true, closedByRole: actorRole, closedReason: "completed", revision: (log.revision ?? 0) + 1, updatedAt: Timestamp.now() });
     return { finished: true };
   });
   return result;
-}
-
-export async function watchActiveWorkout(uid: string, gymId: string, onData: (data: TrainingData) => void, onError: (error: Error) => void) {
-  const activeDocs = await gymCollection(gymId, "activeWorkouts").where("userId", "==", uid).limit(10).get();
-  const activeDoc = activeDocs.docs[0];
-  const workoutId = activeDoc?.get("workoutId") as string | undefined;
-  if (!activeDoc || !workoutId) return () => {};
-  const ownerUid = (activeDoc.get("ownerUid") ?? activeDoc.get("editorUid") ?? uid) as string;
-  const ownerRole = (activeDoc.get("ownerRole") ?? "member") as string;
-  return gymCollection(gymId, "workoutLogs").doc(workoutId).onSnapshot((snapshot) => {
-    const workout = snapshot.data() as StoredWorkout | undefined;
-    if (workout) void trainingData(workout, gymId, { alreadyActive: true, ownerUid, ownerRole, canEdit: false }).then(onData).catch(onError);
-  }, (error) => onError(error));
-}
-
-export function watchActiveWorkoutPersistent(uid: string, gymId: string, onData: (data: TrainingData | { active: null }) => void, onError: (error: Error) => void) {
-  let stopWorkout = () => {};
-  let workoutId = "";
-  const activeQuery = gymCollection(gymId, "activeWorkouts").where("userId", "==", uid).limit(10);
-  const stopQuery = activeQuery.onSnapshot((snapshot) => {
-    const activeDoc = snapshot.docs[0];
-    const nextId = activeDoc?.get("workoutId") as string | undefined;
-    if (!activeDoc || !nextId) {
-      stopWorkout(); stopWorkout = () => {}; workoutId = ""; onData({ active: null }); return;
-    }
-    if (nextId === workoutId) return;
-    workoutId = nextId;
-    stopWorkout();
-    const ownerUid = (activeDoc.get("ownerUid") ?? activeDoc.get("editorUid") ?? uid) as string;
-    const ownerRole = (activeDoc.get("ownerRole") ?? "member") as string;
-    stopWorkout = gymCollection(gymId, "workoutLogs").doc(nextId).onSnapshot((log) => {
-      const workout = log.data() as StoredWorkout | undefined;
-      if (!workout) return;
-      void trainingData(workout, gymId, { alreadyActive: true, ownerUid, ownerRole, canEdit: true }).then(onData).catch(onError);
-    }, onError);
-  }, onError);
-  return () => { stopWorkout(); stopQuery(); };
 }

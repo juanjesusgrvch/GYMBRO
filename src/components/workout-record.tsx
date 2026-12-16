@@ -122,7 +122,7 @@ export function WorkoutRecordDialog({ api, routine, catalog, record, staffUid, c
     {loading && <Loading />}
     {error && <Notice>{error}</Notice>}
     {staffUid && data?.live?.alreadyActive && <div className="workout-live-banner" role="status">
-      <strong>En vivo · edición colaborativa</strong><span>Los cambios del socio y del instructor se sincronizan automáticamente.</span>
+      <strong>En vivo · edición colaborativa</strong>{" "}<span>Los cambios del socio y del instructor se sincronizan automáticamente.</span>
     </div>}
     {error && !data && <button className="button button-secondary" type="button" onClick={() => {
       setError(""); setLoading(true); setAttempt(attempt + 1);
@@ -226,37 +226,71 @@ function WorkoutRows({ data, api, staffUid, onBusy, onSaved, cancel, openExercis
   const lastLocalEditRef = useRef(0);
   const isSavingRef = useRef(false);
   const formRef = useRef<HTMLFormElement>(null);
-  const autoSaveTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const patchQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const fieldTimersRef = useRef(new Map<string, ReturnType<typeof setTimeout>>());
 
-  function schedulePatch(op: CanvasPatch, delay = 600) {
-    if (autoSaveTimer.current) clearTimeout(autoSaveTimer.current);
-    lastLocalEditRef.current = Date.now();
-    autoSaveTimer.current = setTimeout(() => {
+  function enqueuePatch(op: CanvasPatch) {
+    patchQueueRef.current = patchQueueRef.current.catch(() => undefined).then(async () => {
       isSavingRef.current = true;
-      void api<{ revision?: number }>("canvas-patch", { uid: staffUid, sessionId: sessionIdRef.current, op })
-        .then((result) => { if (result.revision !== undefined) revisionRef.current = result.revision; })
-        .catch((reason) => setError(errorMessage(reason)))
-        .finally(() => { isSavingRef.current = false; });
-    }, delay);
+      try {
+        const result = await api<{ revision?: number }>("canvas-patch", { uid: staffUid, sessionId: sessionIdRef.current, op });
+        if (result.revision !== undefined) revisionRef.current = result.revision;
+      } catch (reason) { setError(errorMessage(reason)); }
+      finally { isSavingRef.current = false; }
+    });
+    return patchQueueRef.current;
+  }
+
+  function clearFieldTimers() {
+    for (const timer of fieldTimersRef.current.values()) clearTimeout(timer);
+    fieldTimersRef.current.clear();
+  }
+
+  function schedulePatch(op: CanvasPatch) {
+    lastLocalEditRef.current = Date.now();
+    if (op.type !== "set-series-field") {
+      void enqueuePatch(op);
+      return;
+    }
+    const timerKey = `${op.itemId}:${op.seriesIndex}:${op.field}`;
+    const pending = fieldTimersRef.current.get(timerKey);
+    if (pending) clearTimeout(pending);
+    fieldTimersRef.current.set(timerKey, setTimeout(() => {
+      fieldTimersRef.current.delete(timerKey);
+      void enqueuePatch(op);
+    }, 500));
   }
 
   useEffect(() => {
-    if (revision <= revisionRef.current) return;
-    const focused = document.activeElement as HTMLInputElement | null;
-    const focusedKey = focused?.dataset.workoutInput;
-    const incoming: Draft = Object.fromEntries(data.routine.exercises.map((item) => {
-      const rows = workout.series.filter((set) => set.exerciseId === item.baseExerciseId && item.slotId === set.slotId)
-        .map((set) => ({ variantId: set.variantId, weight: String(set.weight), reps: String(set.reps) }));
-      return [slotKey(item), rows.length ? rows : [{ variantId: item.defaultVariantId, weight: "", reps: "" }]];
-    }));
-    if (focusedKey) {
-      const [key, indexText, field] = focusedKey.split("::");
-      const index = Number(indexText);
-      const current = draft[key]?.[index];
-      if (current && incoming[key]?.[index] && (field === "weight" || field === "reps")) incoming[key][index][field] = current[field];
-    }
-    setDraft(incoming); revisionRef.current = revision;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const hydrate = () => {
+      if (revision <= revisionRef.current) return;
+      const elapsed = Date.now() - lastLocalEditRef.current;
+      if (elapsed <= 1000) {
+        timer = setTimeout(hydrate, 1001 - elapsed);
+        return;
+      }
+      const focused = document.activeElement as HTMLInputElement | null;
+      const focusedKey = focused?.dataset.workoutInput;
+      const incoming: Draft = Object.fromEntries(data.routine.exercises.map((item) => {
+        const rows = workout.series.filter((set) => set.exerciseId === item.baseExerciseId && item.slotId === set.slotId)
+          .map((set) => ({ variantId: set.variantId, weight: String(set.weight), reps: String(set.reps) }));
+        return [slotKey(item), rows.length ? rows : [{ variantId: item.defaultVariantId, weight: "", reps: "" }]];
+      }));
+      if (focusedKey) {
+        const [key, indexText, field] = focusedKey.split("::");
+        const index = Number(indexText);
+        const current = draft[key]?.[index];
+        if (current && incoming[key]?.[index] && (field === "weight" || field === "reps")) incoming[key][index][field] = current[field];
+      }
+      setDraft(incoming);
+      revisionRef.current = revision;
+    };
+    hydrate();
+    return () => { if (timer) clearTimeout(timer); };
   }, [data.routine.exercises, draft, revision, workout.series]);
+
+  useEffect(() => () => clearFieldTimers(), []);
 
   function change(item: RoutineExercise, rows: DraftSet[], op?: CanvasPatch) {
     const next = { ...draft, [slotKey(item)]: rows };
@@ -292,8 +326,10 @@ function WorkoutRows({ data, api, staffUid, onBusy, onSaved, cancel, openExercis
     onBusy(true);
     setError("");
     try {
+      clearFieldTimers();
+      await patchQueueRef.current;
       const saved = await api<WorkoutLog>("canvas-finish", {
-        uid: staffUid, sessionId: workout.id, revision, saveKey: saveAttempt.current.key, rows,
+        uid: staffUid, sessionId: workout.id, revision: revisionRef.current, saveKey: saveAttempt.current.key, rows,
       });
       try { sessionStorage.removeItem(key); } catch { /* Storage may be disabled. */ }
       revisionRef.current = saved.revision ?? revision;

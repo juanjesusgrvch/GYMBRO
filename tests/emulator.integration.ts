@@ -188,6 +188,60 @@ test("Auth, asistencia, cuotas y progreso separados por variante", async () => {
   await request("series", { ...barSet, workoutId: next.workout.id }, session);
 });
 
+test("Canvas expande series y permite finalizar después de un patch del instructor", async () => {
+  const suffix = randomUUID().slice(0, 8);
+  const devEmail = `canvas-dev-${suffix}@gympro.test`;
+  const devPassword = "Gp9!" + randomUUID();
+  await setupDevAccess(devEmail, devPassword);
+  const devToken = await firebaseSignIn("signInWithPassword", { email: devEmail, password: devPassword });
+  const gymId = `canvas-${suffix}`;
+  await request("gym-save", { gymId, name: "Gimnasio Canvas", createOnly: true }, devToken);
+
+  const pin = String(1000 + Math.floor(Math.random() * 9000));
+  const { id: userId } = await request<{ id: string }>("member", {
+    loginId: `canvas-${suffix}`, pin, name: "Socio Canvas", age: 30, gender: "Otro",
+  }, devToken, 200, gymId);
+  const { token } = await request<{ token: string }>("pin-login", { gymId, qrKey: await gymQrKey(gymId), pin });
+  const memberToken = await firebaseSignIn("signInWithCustomToken", { token });
+
+  const instructorEmail = `canvas-instructor-${suffix}@gympro.test`;
+  const instructorPassword = "Gp9!" + randomUUID();
+  await request("staff-save", { role: "instructor", email: instructorEmail, password: instructorPassword }, devToken, 200, gymId);
+  const instructorToken = await firebaseSignIn("signInWithPassword", { email: instructorEmail, password: instructorPassword });
+  const { id: exerciseId } = await request<{ id: string }>("exercise", {
+    name: "Press Canvas", muscleGroup: "Pecho", variants: [{ variantName: "Barra" }],
+  }, devToken, 200, gymId);
+  const catalog = await request<AdminData>("admin", {}, devToken, 200, gymId);
+  const variantId = catalog.exercises.find(({ id }) => id === exerciseId)!.variants[0].variantId;
+  const { id: routineId } = await request<{ id: string }>("routine", {
+    userId, routineName: "Rutina Canvas", exercises: [{ baseExerciseId: exerciseId, defaultVariantId: variantId, targetSets: 3 }],
+  }, devToken, 200, gymId);
+
+  const started = await request<TrainingData>("canvas-start", { routineId }, memberToken);
+  const itemId = started.routine.exercises[0].slotId ?? exerciseId;
+  let revision = started.workout.revision ?? 0;
+  for (const seriesIndex of [0, 2]) {
+    const patched = await request<{ revision: number; active: { exercises: { exerciseId: string; series: unknown[] }[] } }>("canvas-patch", {
+      sessionId: started.workout.id,
+      op: { type: "set-series-field", itemId, seriesIndex, field: "reps", value: 8 + seriesIndex },
+    }, memberToken);
+    assert.equal(patched.revision, revision + 1);
+    assert.equal(patched.active.exercises.find((entry) => entry.exerciseId === exerciseId)?.series.length, seriesIndex + 1);
+    revision = patched.revision;
+  }
+  const instructorPatch = await request<{ revision: number }>("canvas-patch", {
+    uid: userId, sessionId: started.workout.id,
+    op: { type: "set-series-field", itemId, seriesIndex: 1, field: "reps", value: 9 },
+  }, instructorToken, 200, gymId);
+  const saved = await request<WorkoutLog & { alreadyFinished?: boolean }>("canvas-finish", {
+    sessionId: started.workout.id, revision: instructorPatch.revision, saveKey: randomUUID(),
+    rows: [8, 9, 10].map((reps) => ({ exerciseId, variantId, reps })),
+  }, memberToken);
+  assert.equal(saved.finished, true);
+  assert.equal(saved.series.length, 3);
+  assert.ok((saved.revision ?? 0) > instructorPatch.revision);
+});
+
 test("QR, inscripciones y permisos aislados por gimnasio", async () => {
   const suffix = randomUUID().slice(0, 8);
   const password = "Gp9!" + randomUUID();
@@ -455,6 +509,7 @@ test("QR, inscripciones y permisos aislados por gimnasio", async () => {
   }, instructorToken);
   assert.equal(staffActiveSave.series.at(-1)?.weight, 0);
   assert.equal((await request<WorkoutLog>("workout-record", { workoutId: training.workout.id }, homeSession)).series.at(-1)?.reps, 5);
+
   assert.equal((await gymCollection(gymId, "attendanceLogs").get()).size, 1);
 
   const ownRoutine = { routineName: "Propia", userId: "otro-socio", exercises: training.routine.exercises };

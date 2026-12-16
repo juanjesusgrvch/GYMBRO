@@ -22,7 +22,7 @@ import { homeToken } from "@/server/home-access";
 import type { DateOnly } from "@/lib/models";
 import { isGoogleMapsUrl, maxReviewBackgroundBase64, prototypeRedirect } from "@/lib/reviews";
 import { reviewSettings, saveReview, saveReviewMaps } from "@/server/reviews";
-import { activeRoutineIds, activeWorkoutState, cancelWorkout, canvasFinish, canvasGet, canvasPatch, canvasStart, finishWorkout, getProgress, patchWorkout, resumeAnyWorkout, resumeWorkout, saveSeries, saveCollaborativeWorkoutRecord, saveWorkoutRecord, startWorkout, watchActiveWorkoutPersistent, workoutExerciseIds, workoutHistory, workoutRecord } from "@/server/training";
+import { activeRoutineIds, activeWorkoutState, cancelWorkout, canvasFinish, canvasGet, canvasPatch, canvasStart, finishWorkout, getProgress, patchWorkout, resumeAnyWorkout, resumeWorkout, saveSeries, saveCollaborativeWorkoutRecord, saveWorkoutRecord, startWorkout, workoutExerciseIds, workoutHistory, workoutRecord } from "@/server/training";
 import { saveMemberPhoto, MAX_MEMBER_PHOTO_BYTES } from "@/server/member-photo";
 import { exerciseFavorites, setExerciseFavorite } from "@/server/exercise-favorites";
 import { createMachine, deleteMachine, listMachines, machinePublic, saveMachineExercises } from "@/server/machines";
@@ -525,7 +525,7 @@ async function handle(request: NextRequest, action: string, input: unknown) {
     }
     case "canvas-finish": {
       const body = canvasFinishInput.parse(input);
-      if (body.rows && body.revision !== undefined && body.saveKey) return saveWorkoutRecord(user.uid, { workoutId: body.sessionId, rows: body.rows, revision: body.revision, saveKey: body.saveKey }, gymId, false);
+      if (body.rows && body.revision !== undefined && body.saveKey) return saveCollaborativeWorkoutRecord(user.uid, { workoutId: body.sessionId, rows: body.rows, revision: body.revision, saveKey: body.saveKey }, gymId);
       return canvasFinish(user.uid, body.sessionId, gymId, user.uid, "client");
     }
     case "workout-active": {
@@ -592,38 +592,6 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   }
 }
 
-export async function GET(request: NextRequest, { params }: { params: Promise<{ action: string }> }) {
-  const { action } = await params;
-  if (action === "workout-active-stream-disabled") {
-    try {
-      const user = await identity(request);
-      const role = user.firebase.sign_in_provider === "password" ? staffRole(user) : null;
-      const uid = id.parse(request.nextUrl.searchParams.get("uid"));
-      const memberOwner = !role && user.uid === uid && user.member === true;
-      if (!memberOwner && (!role || !["instructor", "admin", "dev"].includes(role))) throw new RequestError(403, "Acceso exclusivo del gimnasio.");
-      const association = gymIdInput.safeParse(user.gymId ?? (role === "dev" || memberOwner ? defaultGymId : undefined));
-      if (!association.success) throw new RequestError(403, "Esta cuenta no tiene un gimnasio asignado.");
-      const selected = request.headers.get("x-gym-id");
-      if (role !== "dev" && selected && selected !== association.data) throw new RequestError(403, "No tenÃ©s acceso a ese gimnasio.");
-      const gymId = role === "dev" && selected ? gymIdInput.parse(selected) : association.data;
-      await requireGym(gymId);
-      await member(uid, gymId);
-      const encoder = new TextEncoder();
-      let unsubscribe = () => {};
-      const stream = new ReadableStream({
-        async start(controller) {
-          const send = (data: unknown) => controller.enqueue(encoder.encode(`data: ${JSON.stringify(data)}\n\n`));
-          try { unsubscribe = watchActiveWorkoutPersistent(uid, gymId, send, (error) => controller.error(error)); }
-          catch (error) { controller.error(error); }
-          request.signal.addEventListener("abort", () => { unsubscribe(); controller.close(); }, { once: true });
-        },
-        cancel() { unsubscribe(); },
-      });
-      return new NextResponse(stream, { headers: { "Content-Type": "text/event-stream", "Cache-Control": "no-cache, no-store", Connection: "keep-alive" } });
-    } catch (error) {
-      if (error instanceof RequestError) return NextResponse.json({ message: error.message }, { status: error.status });
-      return NextResponse.json({ message: "Hubo un problema de conexiÃ³n. VolvÃ© a intentar." }, { status: 500 });
-    }
-  }
+export async function GET() {
   return NextResponse.json({ message: "Método GET no implementado para esta ruta." }, { status: 404 });
 }

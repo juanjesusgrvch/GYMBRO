@@ -58,7 +58,7 @@ export function RoutineWorkspace({ data, api, refresh, memberId, initialTargetId
   const [pendingTrainingId, setPendingTrainingId] = useState("");
   const [highlightRoutineId, setHighlightRoutineId] = useState("");
   const [activeRoutineIds, setActiveRoutineIds] = useState<Record<string, string>>({});
-  const [workoutConflict, setWorkoutConflict] = useState<{ active: WorkoutLog; requested: Routine }>();
+  const [workoutConflict, setWorkoutConflict] = useState<{ activeRoutineId: string; requested: Routine }>();
   const savedJustNow = useRef(false);
   const cancelledJustNow = useRef(false);
   const editor = useRef<HTMLDivElement>(null);
@@ -233,7 +233,7 @@ export function RoutineWorkspace({ data, api, refresh, memberId, initialTargetId
       </DashboardDialog>}
       {recordingRoutine && <WorkoutRecordDialog key={`staff-record-${recordingRoutine.id}`} api={api} routine={recordingRoutine}
         catalog={data.exercises} staffUid={recordingRoutine.userId} close={() => setRecordingRoutine(undefined)}
-        conflict={(active) => { setRecordingRoutine(undefined); setWorkoutConflict({ active, requested: recordingRoutine }); }}
+        conflict={(active) => { setRecordingRoutine(undefined); setWorkoutConflict({ activeRoutineId: active.routineId, requested: recordingRoutine }); }}
         saved={() => setRecordingRoutine(undefined)} />}
       {sharingRoutine && <DashboardDialog title="Compartir rutina" leading={<Share2 size={20} aria-hidden />} close={() => setSharingRoutine(undefined)}>
         <form className="editor" onSubmit={async (event) => {
@@ -268,11 +268,20 @@ export function RoutineWorkspace({ data, api, refresh, memberId, initialTargetId
             <summary><span><strong>{user.name}</strong><small>{user.routines.length} {user.routines.length === 1 ? "rutina" : "rutinas"}</small></span>
               <ChevronRight size={18} aria-hidden /></summary>
             <div className="routine-member-cards">{user.routines.map((routine) =>
-              <button className={`routine-tile training-tone-${routineTone(routine, data.exercises)}`} type="button" key={routine.id}
-                onClick={() => start({ routine })}>
-                {activeRoutineIds[user.id] === routine.id && <span className="routine-live-dot" aria-label="Entrenamiento activo" title="Entrenamiento activo" />}
-                <RoutineIconDisplay icon={routine.icon} /><strong>{routine.routineName}</strong><small>{routine.exercises.length} ejercicios</small>
-              </button>)}</div>
+              <div className="routine-tile-wrap" key={routine.id}>
+                <button className={`routine-tile training-tone-${routineTone(routine, data.exercises)}`} type="button"
+                  onClick={() => {
+                    const activeRoutineId = activeRoutineIds[user.id];
+                    if (activeRoutineId === routine.id) setRecordingRoutine(routine);
+                    else if (activeRoutineId) setWorkoutConflict({ activeRoutineId, requested: routine });
+                    else start({ routine });
+                  }}>
+                  {activeRoutineIds[user.id] === routine.id && <span className="routine-live-dot" aria-label="Entrenamiento activo" title="Entrenamiento activo" />}
+                  <RoutineIconDisplay icon={routine.icon} /><strong>{routine.routineName}</strong><small>{routine.exercises.length} ejercicios</small>
+                </button>
+                <button className="button button-quiet routine-tile-edit" type="button" aria-label={`Editar ${routine.routineName}`}
+                  onClick={() => start({ routine })}><Pencil size={16} aria-hidden /></button>
+              </div>)}</div>
           </details>)}
         </div><div className="routine-pagination"><button className="button button-secondary" type="button" disabled={assignedCurrentPage <= 1} onClick={() => setAssignedPage((page) => page - 1)}>Anterior</button><span>Página {assignedCurrentPage} de {assignedPageCount}</span><button className="button button-secondary" type="button" disabled={assignedCurrentPage >= assignedPageCount} onClick={() => setAssignedPage((page) => page + 1)}>Siguiente</button></div></> : <p className="muted">Todavía no hay rutinas asignadas.</p>}
     </section>
@@ -319,7 +328,7 @@ export function RoutineWorkspace({ data, api, refresh, memberId, initialTargetId
           catch (reason) { setError(errorMessage(reason)); }
         }}>Cerrar actual e iniciar esta</button>
         <button className="button button-secondary" type="button" onClick={() => {
-          const activeRoutine = data.routines.find(({ id }) => id === workoutConflict.active.routineId);
+          const activeRoutine = data.routines.find(({ id }) => id === workoutConflict.activeRoutineId);
           setWorkoutConflict(undefined); if (activeRoutine) setRecordingRoutine(activeRoutine);
         }}>Ver sesión activa</button>
         <button className="button button-quiet" type="button" onClick={() => setWorkoutConflict(undefined)}>Cancelar</button>
