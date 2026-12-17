@@ -1,9 +1,9 @@
 "use client";
 
-import { Dumbbell, Minus, Plus, Trash2 } from "lucide-react";
+import { Dumbbell, Minus, Pencil, Plus, Search, Trash2, X } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { errorMessage, type api as request } from "@/lib/api";
-import { variantLabel } from "@/lib/exercise-search";
+import { searchExercises, variantLabel } from "@/lib/exercise-search";
 import type { CatalogExercise, RecordedSet, Routine, RoutineExercise, TrainingData, WorkoutLog, WorkoutSet } from "@/lib/models";
 import { seriesUnit } from "@/lib/routine-options";
 import { allowsWeight } from "@/lib/workout-sets";
@@ -21,7 +21,8 @@ type CanvasPatch =
   | { type: "set-series-field"; itemId: string; seriesIndex: number; field: "weight" | "reps"; value: number }
   | { type: "add-series"; itemId: string; weight?: number; reps?: number; variantId?: string }
   | { type: "remove-series"; itemId: string; seriesIndex?: number }
-  | { type: "set-variant"; itemId: string; variantId: string; implement: string };
+  | { type: "set-variant"; itemId: string; variantId: string; implement: string }
+  | { type: "replace-exercise"; itemId: string; exerciseId: string; variantId: string };
 const slotKey = (item: RoutineExercise) => item.slotId ?? item.baseExerciseId;
 function repsTone(reps: number, goal?: string) {
   const target = Number(String(goal ?? "").match(/\d+(?:[.,]\d+)?/)?.[0]?.replace(",", "."));
@@ -48,6 +49,8 @@ export function WorkoutRecordDialog({ api, routine, catalog, record, staffUid, c
   const [attempt, setAttempt] = useState(0);
   const [exercisePreview, setExercisePreview] = useState<{ exercise: CatalogExercise; variantId: string }>();
   const pending = useRef(false);
+  const stopPollingRef = useRef<() => void>(() => {});
+  const cancellationCompleteRef = useRef(false);
   const routineId = routine?.id;
 
   useEffect(() => {
@@ -71,13 +74,13 @@ export function WorkoutRecordDialog({ api, routine, catalog, record, staffUid, c
     let timer: number | undefined;
     let inFlight = false;
     const schedule = () => {
-      if (active && !inFlight && timer === undefined && document.visibilityState === "visible") {
+      if (active && !cancellationCompleteRef.current && !inFlight && timer === undefined && document.visibilityState === "visible") {
         const delay = staffUid || collaborativeRef.current ? 1500 : 8000;
         timer = window.setTimeout(() => { timer = undefined; void poll(); }, delay);
       }
     };
     const poll = async () => {
-      if (!active || inFlight || document.visibilityState !== "visible") return;
+      if (!active || cancellationCompleteRef.current || inFlight || document.visibilityState !== "visible") return;
       inFlight = true;
       try {
         const next = await api<CanvasGetResponse>("canvas-get", staffUid
@@ -91,7 +94,9 @@ export function WorkoutRecordDialog({ api, routine, catalog, record, staffUid, c
           return;
         }
         if (!editing) revisionRef.current = next.workout.revision ?? revisionRef.current;
-        setData((current) => current ? { ...current, live: next.live, workout: { ...current.workout, series: next.workout.series, exercises: next.workout.exercises, revision: next.workout.revision, updatedAt: next.workout.updatedAt, finished: next.workout.finished } } : next);
+        setData((current) => current ? { ...current, routine: next.routine, exercises: next.exercises, live: next.live,
+          workout: { ...current.workout, series: next.workout.series, exercises: next.workout.exercises,
+            revision: next.workout.revision, updatedAt: next.workout.updatedAt, finished: next.workout.finished } } : next);
         setLoading(false); setError("");
       } catch { /* The next visible poll retries transient failures. */ }
       finally { inFlight = false; schedule(); }
@@ -106,9 +111,10 @@ export function WorkoutRecordDialog({ api, routine, catalog, record, staffUid, c
       timer = undefined;
       void poll();
     };
+    stopPollingRef.current = () => { active = false; if (timer !== undefined) window.clearTimeout(timer); timer = undefined; };
     document.addEventListener("visibilitychange", onVisibilityChange);
     schedule();
-    return () => { active = false; if (timer) window.clearTimeout(timer); document.removeEventListener("visibilitychange", onVisibilityChange); };
+    return () => { stopPollingRef.current(); document.removeEventListener("visibilitychange", onVisibilityChange); };
   }, [api, close, data?.workout.finished, editing, record, routineId, staffUid]);
 
   async function start() {
@@ -136,7 +142,11 @@ export function WorkoutRecordDialog({ api, routine, catalog, record, staffUid, c
     if (!data || !window.confirm("Se eliminarán los datos y repeticiones cargados en esta instancia. ¿Querés cerrar el entrenamiento sin guardar?")) return;
     setBusy(true); setError("");
     try {
-      await api("workout-cancel", { routineId: data.workout.routineId });
+      await api("workout-cancel", staffUid
+        ? { memberId: staffUid, workoutId: data.workout.id }
+        : { routineId: data.workout.routineId });
+      cancellationCompleteRef.current = true;
+      stopPollingRef.current();
       setData(undefined); setEditing(false); cancelled?.(); close();
     } catch (reason) { setError(errorMessage(reason)); }
     finally { setBusy(false); }
@@ -176,11 +186,11 @@ export function WorkoutRecordDialog({ api, routine, catalog, record, staffUid, c
     {plan && !editing && <>
       <WorkoutPlan routine={plan} catalog={exercises} sets={data?.workout.series} openExercise={(exercise, variantId) => setExercisePreview({ exercise, variantId })} />
     </>}
-    {editing && data && <WorkoutRows data={data} api={api} staffUid={staffUid} revisionRef={revisionRef} onBusy={setBusy}
+    {editing && data && <WorkoutRows data={data} api={api} catalog={catalog} staffUid={staffUid} revisionRef={revisionRef} onBusy={setBusy}
       openExercise={(exercise, variantId) => setExercisePreview({ exercise, variantId })}
       cancel={data.workout.finished ? () => setEditing(false) : cancelActive}
-      onSaved={(workout) => {
-        setData({ ...data, workout });
+      onSaved={(workout, routine) => {
+        setData({ ...data, routine, workout });
         setEditing(false);
         saved();
         if (!record) close();
@@ -239,13 +249,17 @@ function ExerciseQuickView({ exercise, variantId, close }: { exercise: CatalogEx
   </DashboardDialog>;
 }
 
-function WorkoutRows({ data, api, staffUid, revisionRef, onBusy, onSaved, cancel, openExercise }: {
-  data: TrainingData; api: typeof request; staffUid?: string; revisionRef: { current: number }; onBusy: (value: boolean) => void;
-  onSaved: (workout: WorkoutLog) => void; cancel?: () => void; openExercise: (exercise: CatalogExercise, variantId: string) => void;
+function WorkoutRows({ data, api, catalog, staffUid, revisionRef, onBusy, onSaved, cancel, openExercise }: {
+  data: TrainingData; api: typeof request; catalog?: CatalogExercise[]; staffUid?: string; revisionRef: { current: number }; onBusy: (value: boolean) => void;
+  onSaved: (workout: WorkoutLog, routine: Routine) => void; cancel?: () => void; openExercise: (exercise: CatalogExercise, variantId: string) => void;
 }) {
   const workout = data.workout;
   const revision = workout.revision ?? 0;
   const key = `gympro:workout:${workout.userId}:${workout.id}:${revision}`;
+  const availableExercises = catalog ?? data.exercises;
+  const stableItemIds = useRef(data.routine.exercises.map(slotKey));
+  const [routineItems, setRoutineItems] = useState(data.routine.exercises);
+  const [replacements, setReplacements] = useState<{ itemId: string; exerciseId: string; variantId: string }[]>([]);
   const [draft, setDraft] = useState<Draft>(() => {
     const initial: Draft = Object.fromEntries(data.routine.exercises.map((item) => {
       const rows = workout.series.filter((set) => set.exerciseId === item.baseExerciseId && item.slotId === set.slotId)
@@ -269,6 +283,12 @@ function WorkoutRows({ data, api, staffUid, revisionRef, onBusy, onSaved, cancel
   const formRef = useRef<HTMLFormElement>(null);
   const patchQueueRef = useRef<Promise<void>>(Promise.resolve());
   const fieldTimersRef = useRef(new Map<string, ReturnType<typeof setTimeout>>());
+
+  useEffect(() => {
+    stableItemIds.current = data.routine.exercises.map((item, index) => stableItemIds.current[index] ?? slotKey(item));
+    setRoutineItems(data.routine.exercises);
+    setReplacements([]);
+  }, [data.routine.exercises]);
 
   function enqueuePatch(op: CanvasPatch) {
     patchQueueRef.current = patchQueueRef.current.catch(() => undefined).then(async () => {
@@ -313,10 +333,11 @@ function WorkoutRows({ data, api, staffUid, revisionRef, onBusy, onSaved, cancel
       }
       const focused = document.activeElement as HTMLInputElement | null;
       const focusedKey = focused?.dataset.workoutInput;
-      const incoming: Draft = Object.fromEntries(data.routine.exercises.map((item) => {
+      const incoming: Draft = Object.fromEntries(routineItems.map((item, index) => {
+        const itemId = stableItemIds.current[index] ?? slotKey(item);
         const rows = workout.series.filter((set) => set.exerciseId === item.baseExerciseId && item.slotId === set.slotId)
           .map((set) => ({ variantId: set.variantId, weight: String(set.weight), reps: String(set.reps) }));
-        return [slotKey(item), rows.length ? rows : [{ variantId: item.defaultVariantId, weight: "", reps: "" }]];
+        return [itemId, rows.length ? rows : [{ variantId: item.defaultVariantId, weight: "", reps: "" }]];
       }));
       if (focusedKey) {
         const [key, indexText, field] = focusedKey.split("::");
@@ -329,14 +350,15 @@ function WorkoutRows({ data, api, staffUid, revisionRef, onBusy, onSaved, cancel
     };
     hydrate();
     return () => { if (timer) clearTimeout(timer); };
-  }, [data.routine.exercises, draft, revision, workout.series]);
+  }, [routineItems, draft, revision, workout.series]);
 
   useEffect(() => () => clearFieldTimers(), []);
 
   function change(item: RoutineExercise, rows: DraftSet[], op?: CanvasPatch) {
-    const next = { ...draft, [slotKey(item)]: rows };
+    const itemId = stableItemIds.current[routineItems.indexOf(item)] ?? slotKey(item);
+    const next = { ...draft, [itemId]: rows };
     setDraft(next);
-    if (op) schedulePatch(op);
+    if (op && !workout.finished) schedulePatch(op);
     try { sessionStorage.setItem(key, JSON.stringify(next)); } catch { /* Storage may be disabled. */ }
   }
 
@@ -344,14 +366,14 @@ function WorkoutRows({ data, api, staffUid, revisionRef, onBusy, onSaved, cancel
     event.preventDefault();
     if (lock.current) return;
     const rows: RecordedSet[] = [];
-    for (const item of data.routine.exercises) {
-      const exercise = data.exercises.find(({ id }) => id === item.baseExerciseId);
-      for (const row of draft[slotKey(item)]) {
+    for (const [index, item] of routineItems.entries()) {
+      const itemId = stableItemIds.current[index] ?? slotKey(item);
+      const exercise = availableExercises.find(({ id }) => id === item.baseExerciseId) ?? item.exerciseSnapshot;
+      for (const row of draft[itemId] ?? []) {
         const variant = exercise?.variants.find(({ variantId }) => variantId === row.variantId);
-        const weighted = exercise && allowsWeight(exercise, variant);
         if (!row.reps && !row.weight) continue;
         const reps = Number(row.reps);
-        const weight = weighted && row.weight ? Number(row.weight.replace(",", ".")) : 0;
+        const weight = row.weight ? Number(row.weight.replace(",", ".")) : 0;
         if (!variant || !Number.isInteger(reps) || reps < 1 || reps > 1000
           || !Number.isFinite(weight) || weight < 0 || weight > 1500) {
           setError(`Revisá las series de ${item.nameSnapshot}.`);
@@ -360,7 +382,7 @@ function WorkoutRows({ data, api, staffUid, revisionRef, onBusy, onSaved, cancel
         rows.push({ exerciseId: item.baseExerciseId, slotId: item.slotId, variantId: row.variantId, weight, reps });
       }
     }
-    const fingerprint = JSON.stringify(rows);
+    const fingerprint = JSON.stringify({ rows, replacements: workout.finished ? replacements : [] });
     if (saveAttempt.current?.fingerprint !== fingerprint) saveAttempt.current = { fingerprint, key: crypto.randomUUID() };
     lock.current = true;
     setBusy(true);
@@ -368,35 +390,59 @@ function WorkoutRows({ data, api, staffUid, revisionRef, onBusy, onSaved, cancel
     setError("");
     try {
       clearFieldTimers();
-      await patchQueueRef.current;
+      if (!workout.finished) await patchQueueRef.current;
       const saved = await api<WorkoutLog>("canvas-finish", {
         uid: staffUid, sessionId: workout.id, revision: revisionRef.current, saveKey: saveAttempt.current.key, rows,
+        ...(workout.finished ? { editFinished: true, replacements } : {}),
       });
       try { sessionStorage.removeItem(key); } catch { /* Storage may be disabled. */ }
       revisionRef.current = saved.revision ?? revision;
-      onSaved(saved);
+      onSaved(saved, { ...data.routine, exercises: routineItems });
     } catch (reason) { setError(errorMessage(reason)); }
     finally { lock.current = false; setBusy(false); onBusy(false); }
   }
 
   return <form ref={formRef} className="editor" onSubmit={save}>
-    {data.routine.exercises.map((item) => {
-      const exercise = data.exercises.find(({ id }) => id === item.baseExerciseId);
-      return exercise && <WorkoutExerciseRows key={slotKey(item)} exercise={exercise} item={item}
-        rows={draft[slotKey(item)]} change={(rows, op) => change(item, rows, op)} busy={busy} animate={!staffUid} openExercise={openExercise} />;
+    {routineItems.map((item, index) => {
+      const itemKey = stableItemIds.current[index] ?? slotKey(item);
+      const exercise = availableExercises.find(({ id }) => id === item.baseExerciseId) ?? item.exerciseSnapshot;
+      const exerciseOptions = item.exerciseSnapshot && !availableExercises.some(({ id }) => id === item.exerciseSnapshot?.id)
+        ? [...availableExercises, item.exerciseSnapshot] : availableExercises;
+      return exercise && <WorkoutExerciseRows key={itemKey} exercise={exercise} item={item} itemKey={itemKey} serverItemId={slotKey(item)}
+        exerciseOptions={exerciseOptions} rows={draft[itemKey] ?? []} change={(rows, op) => change(item, rows, op)} busy={busy}
+        animate={!staffUid} openExercise={openExercise} onReplace={(nextExercise, selectedVariantId) => {
+          const variantId = selectedVariantId ?? nextExercise.variants[0]?.variantId;
+          if (!variantId) return;
+          setRoutineItems((current) => current.map((entry, position) => position === index ? {
+            ...entry, baseExerciseId: nextExercise.id, nameSnapshot: nextExercise.name,
+            defaultVariantId: variantId, exerciseSnapshot: nextExercise,
+          } : entry));
+          change(item, (draft[itemKey] ?? []).map((row) => ({ ...row, variantId })), !workout.finished
+            ? { type: "replace-exercise", itemId: slotKey(item), exerciseId: nextExercise.id, variantId }
+            : undefined);
+          if (workout.finished) setReplacements((current) => {
+            const next = current.filter((entry) => entry.itemId !== itemKey);
+            if (nextExercise.id !== data.routine.exercises[index]?.baseExerciseId) {
+              next.push({ itemId: itemKey, exerciseId: nextExercise.id, variantId });
+            }
+            return next;
+          });
+        }} />;
     })}
     {error && <Notice>{error}</Notice>}
     <div className="staff-key-actions">
       <button className="button button-primary" disabled={busy}>{busy ? "Guardando…" : workout.finished ? "Guardar cambios" : "Guardar entrenamiento"}</button>
-      {cancel && <button className="button button-secondary" type="button" onClick={cancel} disabled={busy}>Cancelar</button>}
+      {cancel && <button className="button button-secondary" type="button" onClick={cancel} disabled={busy}>Cancelar entrenamiento</button>}
     </div>
   </form>;
 }
 
-function WorkoutExerciseRows({ exercise, item, rows, change, busy, animate, openExercise }: {
-  exercise: CatalogExercise; item: RoutineExercise; rows: DraftSet[]; change: (rows: DraftSet[], op?: CanvasPatch) => void; busy: boolean;
+function WorkoutExerciseRows({ exercise, item, itemKey, serverItemId, exerciseOptions, rows, change, busy, animate, openExercise, onReplace }: {
+  exercise: CatalogExercise; item: RoutineExercise; itemKey: string; serverItemId: string; exerciseOptions: CatalogExercise[];
+  rows: DraftSet[]; change: (rows: DraftSet[], op?: CanvasPatch) => void; busy: boolean;
   animate?: boolean;
   openExercise: (exercise: CatalogExercise, variantId: string) => void;
+  onReplace: (exercise: CatalogExercise, variantId?: string) => void;
 }) {
   const selected = rows[0]?.variantId ?? item.defaultVariantId;
   const unit = seriesUnit(item.setGoal);
@@ -409,6 +455,11 @@ function WorkoutExerciseRows({ exercise, item, rows, change, busy, animate, open
   const [completedFlash, setCompletedFlash] = useState(false);
   const previousCompleted = useRef(completed);
   const empty = { weight: "", reps: "", variantId: selected };
+  const [exerciseSearchOpen, setExerciseSearchOpen] = useState(false);
+  const [exerciseQuery, setExerciseQuery] = useState("");
+  const searchInput = useRef<HTMLInputElement>(null);
+  const exerciseMatches = searchExercises(exerciseOptions, exerciseQuery).filter(({ exercise: option }) => option.id !== exercise.id).slice(0, 40);
+  useEffect(() => { if (exerciseSearchOpen) searchInput.current?.focus(); }, [exerciseSearchOpen]);
   useEffect(() => {
     if (animate && previousCompleted.current < item.targetSets && completed >= item.targetSets) {
       setCompletedFlash(true);
@@ -422,32 +473,51 @@ function WorkoutExerciseRows({ exercise, item, rows, change, busy, animate, open
     const field = patch.weight !== undefined ? "weight" : "reps";
     const value = field === "weight" ? Number(String(patch.weight ?? "").replace(",", ".") || 0) : Number(patch.reps ?? 0);
     change(rows.map((row, position) => position === index ? { ...row, ...patch } : row),
-      { type: "set-series-field", itemId: slotKey(item), seriesIndex: index, field, value });
+      { type: "set-series-field", itemId: serverItemId, seriesIndex: index, field, value });
   }
 
   return <fieldset className={`workout-item editor${completed >= item.targetSets ? " workout-item-complete" : ""}${completedFlash ? " workout-item-complete-flash" : ""}${seriesAdded ? " workout-item-series-added" : ""}`} disabled={busy}>
-    <ExerciseHeading item={item} exercise={exercise} variantId={selected} openExercise={openExercise} />
+    <div className="workout-exercise-heading-row">
+      <ExerciseHeading item={item} exercise={exercise} variantId={selected} openExercise={openExercise} />
+      <button className="button button-quiet workout-change-exercise" type="button" aria-label="Cambiar ejercicio" title="Cambiar ejercicio"
+        aria-expanded={exerciseSearchOpen} onClick={() => { setExerciseSearchOpen((open) => !open); setExerciseQuery(""); }}>
+        <Pencil size={16} aria-hidden />
+      </button>
+    </div>
+    {exerciseSearchOpen && <div className="workout-exercise-search">
+      <label className="sr-only" htmlFor={`exercise-search-${itemKey}`}>Buscar ejercicio o grupo muscular</label>
+      <div className="workout-exercise-search-input"><Search size={16} aria-hidden /><input ref={searchInput} id={`exercise-search-${itemKey}`} type="search" value={exerciseQuery}
+        onChange={(event) => setExerciseQuery(event.target.value)} placeholder="Buscar ejercicio o grupo muscular..." /></div>
+      <div className="workout-exercise-search-results" role="listbox" aria-label="Ejercicios disponibles">
+        {exerciseMatches.map(({ exercise: option, variants }) => <button key={option.id} type="button" role="option" aria-selected={option.id === exercise.id}
+          onClick={() => { onReplace(option, variants[0]?.variantId); setExerciseSearchOpen(false); setExerciseQuery(""); }}>
+          <strong>{option.name}</strong><small>{option.muscleGroup}{variants[0] ? ` · ${variantLabel(variants[0])}` : ""}</small>
+        </button>)}
+        {!exerciseMatches.length && <p className="muted">No hay ejercicios que coincidan.</p>}
+      </div>
+      <button className="button button-quiet workout-exercise-search-close" type="button" onClick={() => { setExerciseSearchOpen(false); setExerciseQuery(""); }}><X size={15} aria-hidden /> Cerrar sin cambiar</button>
+    </div>}
     {exercise.variants.length > 1 && <ExerciseOptions exercise={exercise} value={selected} onChange={(variantId) =>
-      change(rows.map((row) => ({ ...row, variantId })), { type: "set-variant", itemId: slotKey(item), variantId, implement: exercise.variants.find((entry) => entry.variantId === variantId)?.implement ?? "" })} />}
+      change(rows.map((row) => ({ ...row, variantId })), { type: "set-variant", itemId: serverItemId, variantId, implement: exercise.variants.find((entry) => entry.variantId === variantId)?.implement ?? "" })} />}
     {rows.map((row, index) => {
       const variant = exercise.variants.find((entry) => entry.variantId === row.variantId);
       const weighted = allowsWeight(exercise, variant);
       return <div className={`workout-series-row ${weighted ? "with-weight" : "without-weight"}`} key={index}>
         <strong className="workout-series-number">Serie N° {index + 1}</strong>
-        {weighted && <label><span className="sr-only">Peso (kg)</span><input data-workout-input={`${slotKey(item)}::${index}::weight`} inputMode="decimal" pattern="[0-9]+([.,][0-9]+)?"
+        {weighted && <label><span className="sr-only">Peso (kg)</span><input data-workout-input={`${itemKey}::${index}::weight`} inputMode="decimal" pattern="[0-9]+([.,][0-9]+)?"
           value={row.weight} onChange={(event) => update(index, { weight: event.target.value })} placeholder="Peso (kg)" /></label>}
         <div className="editor">
-          <label htmlFor={`reps-${slotKey(item)}-${index}`}>{unit ? `Cantidad (${unit})` : "Repeticiones"}</label>
+          <label htmlFor={`reps-${itemKey}-${index}`}>{unit ? `Cantidad (${unit})` : "Repeticiones"}</label>
           <div className="workout-stepper">
             <button className="button button-secondary" type="button" aria-label={`Restar una unidad de la serie ${index + 1}`}
               onClick={() => update(index, { reps: String(Math.max(1, Number(row.reps || 1) - 1)) })}><Minus size={16} /></button>
-            <input data-workout-input={`${slotKey(item)}::${index}::reps`} className={repsTone(Number(row.reps), item.setGoal)} id={`reps-${slotKey(item)}-${index}`} inputMode="numeric" type="number" min="1" max="1000" step="1"
+            <input data-workout-input={`${itemKey}::${index}::reps`} className={repsTone(Number(row.reps), item.setGoal)} id={`reps-${itemKey}-${index}`} inputMode="numeric" type="number" min="1" max="1000" step="1"
               value={row.reps} onChange={(event) => update(index, { reps: event.target.value })} />
             <button className="button button-secondary" type="button" aria-label={`Sumar una unidad de la serie ${index + 1}`}
               onClick={() => update(index, { reps: String(Math.min(1000, Number(row.reps || 0) + 1)) })}><Plus size={16} /></button>
           </div>
         </div>
-        {rows.length > 1 && <button className="button button-quiet workout-remove-series" type="button" aria-label={`Quitar serie ${index + 1}`} title="Quitar serie" onClick={() => change(rows.filter((_, position) => position !== index), { type: "remove-series", itemId: slotKey(item), seriesIndex: index })}>
+        {rows.length > 1 && <button className="button button-quiet workout-remove-series" type="button" aria-label={`Quitar serie ${index + 1}`} title="Quitar serie" onClick={() => change(rows.filter((_, position) => position !== index), { type: "remove-series", itemId: serverItemId, seriesIndex: index })}>
           <Trash2 size={17} aria-hidden />
         </button>}
       </div>;
@@ -465,7 +535,7 @@ function WorkoutExerciseRows({ exercise, item, rows, change, busy, animate, open
           const weight = Number(String(previous.weight).replace(",", ".") || 0);
           const reps = Number(previous.reps || 0);
           change([...rows, { ...previous }], {
-            type: "add-series", itemId: slotKey(item),
+            type: "add-series", itemId: serverItemId,
             weight: Number.isFinite(weight) ? weight : 0,
             reps: Number.isFinite(reps) ? Math.max(0, Math.trunc(reps)) : 0,
             variantId: previous.variantId,

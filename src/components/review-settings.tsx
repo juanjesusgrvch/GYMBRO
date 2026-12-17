@@ -10,6 +10,7 @@ import { useStaffApi } from "./staff-access";
 import { CopyButton } from "./ui/copy-button";
 
 const allowedFormats = ["image/jpeg", "image/png", "image/webp"];
+type ManagedReviewSettings = ReviewSettings & { privateCommentsUrl: string };
 
 async function prepareBackground(file: File) {
   if (file.size > maxReviewSourceBytes) throw new Error("La imagen supera el máximo de 30 MB.");
@@ -67,7 +68,7 @@ export function ReviewManagement({ onSaved }: { onSaved?: (settings: ReviewSetti
 
 function ReviewEditor({ onSaved }: { onSaved?: (settings: ReviewSettings) => void }) {
   const request = useStaffApi();
-  const [settings, setSettings] = useState<ReviewSettings>();
+  const [settings, setSettings] = useState<ManagedReviewSettings>();
   const [title, setTitle] = useState("");
   const [placeName, setPlaceName] = useState("");
   const [mapsUrl, setMapsUrl] = useState("");
@@ -80,7 +81,7 @@ function ReviewEditor({ onSaved }: { onSaved?: (settings: ReviewSettings) => voi
 
   useEffect(() => {
     let mounted = true;
-    request<ReviewSettings>("review-settings").then((result) => {
+    request<ManagedReviewSettings>("review-settings").then((result) => {
       if (!mounted) return;
       setSettings(result);
       setTitle(result.title);
@@ -122,7 +123,7 @@ function ReviewEditor({ onSaved }: { onSaved?: (settings: ReviewSettings) => voi
     setBusy(true);
     setNotice(undefined);
     try {
-      const data = await request<ReviewSettings>("review-save", {
+      const data = await request<ManagedReviewSettings>("review-save", {
         title, placeName, mapsUrl, background: background instanceof Blob ? await encodeBackground(background) : background,
       });
       setSettings(data);
@@ -180,6 +181,10 @@ function ReviewEditor({ onSaved }: { onSaved?: (settings: ReviewSettings) => voi
       <label>Enlace para el tag NFC<div className="url-copy-row"><input value={settings.pageUrl} readOnly />
         <CopyButton value={settings.pageUrl} aria-label="Copiar enlace NFC" title="Copiar enlace" />
         <a className="button button-secondary" href={settings.pageUrl} target="_blank" rel="noopener noreferrer" aria-label="Abrir página de reseñas">Abrir</a>
+      </div></label>
+      <label>Enlace para compartir comentarios privados<div className="url-copy-row"><input value={settings.privateCommentsUrl} readOnly />
+        <CopyButton value={settings.privateCommentsUrl} aria-label="Copiar enlace de comentarios privados" title="Copiar enlace" />
+        <a className="button button-secondary" href={settings.privateCommentsUrl} target="_blank" rel="noopener noreferrer" aria-label="Abrir comentarios privados">Abrir</a>
       </div></label>
       <div className="review-settings-actions">
         {settings.mapsUrl && <a className="button button-secondary" href={settings.mapsUrl} target="_blank" rel="noopener noreferrer">Google Maps</a>}

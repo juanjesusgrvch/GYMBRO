@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronDown, ChevronRight, Dumbbell, Pencil, Plus, Share2 } from "lucide-react";
+import { ChevronDown, ChevronRight, Dumbbell, Pencil, Plus, RefreshCw, Share2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { errorMessage, type api as request } from "@/lib/api";
 import type { AdminData, CatalogExercise, Routine, RoutineSuggestion, TrainingData, TrainingPreferences, WorkoutLog } from "@/lib/models";
@@ -58,6 +58,7 @@ export function RoutineWorkspace({ data, api, refresh, memberId, initialTargetId
   const [pendingTrainingId, setPendingTrainingId] = useState("");
   const [highlightRoutineId, setHighlightRoutineId] = useState("");
   const [activeRoutineIds, setActiveRoutineIds] = useState<Record<string, string>>({});
+  const [refreshingActive, setRefreshingActive] = useState(false);
   const [workoutConflict, setWorkoutConflict] = useState<{ activeRoutineId: string; requested: Routine }>();
   const refreshRef = useRef(refresh);
   refreshRef.current = refresh;
@@ -230,6 +231,10 @@ export function RoutineWorkspace({ data, api, refresh, memberId, initialTargetId
   return <div className={`routine-workspace${memberId ? " member-routine-workspace" : ""}`}>
       <section ref={assignedRef} className="admin-panel editor module-accent-routines">
       <div className="desk-heading"><h2>{memberId ? "Mis rutinas" : "Rutinas asignadas"}</h2>
+        {!memberId && <button className="button button-quiet routine-active-refresh" type="button" aria-label="Actualizar entrenamientos activos" title="Actualizar entrenamientos activos" disabled={refreshingActive}
+          onClick={async () => { setRefreshingActive(true); try { setActiveRoutineIds(await api<Record<string, string>>("staff-active-workouts")); } catch { /* El polling automático volverá a intentarlo. */ } finally { setRefreshingActive(false); } }}>
+          <RefreshCw size={16} aria-hidden className={refreshingActive ? "is-spinning" : undefined} />
+        </button>}
         {!memberId && <label className="routine-assigned-search"><span className="sr-only">Buscar socio</span><input type="search" value={assignedQuery} placeholder="Buscar socio"
           onChange={(event) => { setAssignedQuery(event.target.value); setAssignedPage(1); }} /></label>}
         <button className="button button-primary" type="button" onClick={() => start({})}><Plus size={18} aria-hidden /> Nueva rutina</button>
@@ -251,7 +256,7 @@ export function RoutineWorkspace({ data, api, refresh, memberId, initialTargetId
         catalog={data.exercises} staffUid={recordingRoutine.userId} close={() => setRecordingRoutine(undefined)}
         conflict={(active) => { setRecordingRoutine(undefined); setWorkoutConflict({ activeRoutineId: active.routineId, requested: recordingRoutine }); }}
         saved={() => setRecordingRoutine(undefined)} />}
-      {sharingRoutine && <DashboardDialog title="Compartir rutina" leading={<Share2 size={20} aria-hidden />} close={() => setSharingRoutine(undefined)}>
+      {sharingRoutine && <DashboardDialog title="Compartir rutina" contentClassName="routine-share-dialog" leading={<span className="dialog-leading-badge"><Share2 size={19} aria-hidden /></span>} close={() => setSharingRoutine(undefined)}>
         <form className="editor" onSubmit={async (event) => {
           event.preventDefault(); setShareBusy(true); setShareMessage("");
           try {

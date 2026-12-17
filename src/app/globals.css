@@ -355,7 +355,7 @@ a.tile:hover, .routine-link:hover { border-color: #687046; background: var(--sur
 .calendar-toolbar { display: grid; grid-template-columns: auto minmax(8rem, 1fr) auto; gap: .35rem; align-items: center; text-align: center; }
 .calendar-toolbar input { grid-column: 1 / -1; justify-self: center; width: auto; padding: .25rem .5rem; }
 .calendar-toolbar .button { padding: .3rem .8rem; font-size: 1.3rem; }
-.calendar-toolbar strong { text-transform: capitalize; }
+.calendar-toolbar strong { text-transform: none; }
 .calendar-reveal { animation: calendar-reveal .24s ease-out both; }
 @keyframes calendar-reveal { from { opacity: 0; transform: translateY(.25rem); } to { opacity: 1; transform: translateY(0); } }
 .calendar-day { transition: background-color .16s, border-color .16s, color .16s; }
@@ -384,7 +384,7 @@ a.tile:hover, .routine-link:hover { border-color: #687046; background: var(--sur
 .income-calendar-crystal .calendar-month-nav { display: grid; width: 2.35rem; height: 2.35rem; place-items: center; padding: 0; border: 1px solid rgba(255, 255, 255, .12); border-radius: 50%; }
 .income-calendar-crystal .calendar-month-pill { display: inline-flex; align-items: center; justify-content: center; gap: .45rem; min-width: min(100%, 14rem); padding: .65rem 1rem; border: 1px solid rgba(255, 255, 255, .13); border-radius: 999px; color: #fff; background: rgba(255, 255, 255, .06); box-shadow: inset 0 1px rgba(255, 255, 255, .05); cursor: pointer; }
 .income-calendar-crystal .calendar-month-pill svg { color: var(--accent); }
-.income-calendar-crystal .calendar-month-pill strong { text-transform: capitalize; }
+.income-calendar-crystal .calendar-month-pill strong { text-transform: none; }
 .income-calendar-crystal .calendar-month-input { position: absolute; width: 1px; height: 1px; overflow: hidden; opacity: 0; pointer-events: none; }
 .income-calendar-crystal .calendar-grid { gap: .35rem; }
 .income-calendar-crystal .calendar-grid > span { padding: .15rem 0; color: rgba(235, 240, 245, .58); font-size: .72rem; font-weight: 700; }
@@ -396,11 +396,11 @@ a.tile:hover, .routine-link:hover { border-color: #687046; background: var(--sur
 .income-calendar-crystal .calendar-day[aria-pressed="true"] small.has-income { color: var(--accent); background: #111500; }
 .income-calendar-crystal .calendar-reveal > .calendar-summary { margin: 0; }
 .income-summary-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .65rem; }
-.income-summary-grid > div { display: grid; gap: .3rem; padding: .8rem; border: 1px solid rgba(255, 255, 255, .1); border-radius: .85rem; background: rgba(255, 255, 255, .045); }
+.income-summary-grid > div { display: grid; min-width: 0; overflow: hidden; gap: .3rem; padding: .8rem; border: 1px solid rgba(255, 255, 255, .1); border-radius: .85rem; background: rgba(255, 255, 255, .045); }
 .income-summary-grid dt { display: flex; align-items: center; gap: .4rem; color: rgba(235, 240, 245, .68); font-size: .78rem; }
 .income-summary-grid > div:first-child dt svg, .income-summary-grid > div:first-child dd { color: var(--accent); }
 .income-summary-grid > div:last-child dt svg, .income-summary-grid > div:last-child dd { color: #f1cf67; }
-.income-summary-grid dd { margin: 0; font-size: 1.45rem; font-weight: 800; }
+.income-summary-grid dd { min-width: 0; margin: 0; overflow: hidden; font-size: clamp(1.05rem, 4.5vw, 1.45rem); font-weight: 800; text-overflow: clip; white-space: nowrap; }
 .income-day-accordion { overflow: hidden; border: 1px solid rgba(255, 255, 255, .1); border-radius: .85rem; background: rgba(255, 255, 255, .035); }
 .income-day-trigger { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: .6rem; padding: .8rem .9rem; color: #fff; background: transparent; cursor: pointer; }
 .income-day-trigger > span { display: inline-flex; align-items: center; gap: .45rem; font-weight: 750; }
@@ -483,12 +483,12 @@ a.tile:hover, .routine-link:hover { border-color: #687046; background: var(--sur
 .url-copy-row { display: flex; align-items: center; gap: .45rem; }
 .url-copy-row > input { min-width: 0; flex: 1; }
 .halo-select-field { display: grid; min-width: 0; gap: .35rem; }
-.gym-halo-select-trigger { background: var(--surface) !important; color: var(--ink) !important; border-color: var(--line) !important; }
-.gym-halo-select-trigger [data-slot="halo-select-value"] { color: var(--ink); }
-.gym-halo-select-content { background: var(--panel) !important; color: var(--ink) !important; border-color: var(--line) !important; }
-.gym-halo-select-content, [data-slot="halo-select-content"], [data-slot="select-content"] { z-index: 1200 !important; pointer-events: auto; }
-.gym-halo-select-content [data-slot="halo-select-item"] { color: var(--ink) !important; }
-.gym-halo-select-content [data-slot="halo-select-item"][data-highlighted] { background: var(--surface) !important; color: var(--ink) !important; }
+.halo-native-select-wrap { position: relative; display: block; min-width: 0; width: 100%; }
+.halo-native-select { appearance: none; display: block; width: 100%; min-width: 0; min-height: 2.7rem; box-sizing: border-box; padding: .62rem 2.5rem .62rem .8rem; border: 1px solid var(--line); border-radius: .7rem; color: var(--ink); background: var(--surface); font: inherit; }
+.halo-native-select:focus-visible { outline: 2px solid color-mix(in srgb, var(--accent) 72%, white); outline-offset: 2px; border-color: var(--accent); }
+.halo-native-select:disabled { cursor: not-allowed; opacity: .55; }
+.halo-native-select option { color: var(--ink); background: var(--panel); }
+.halo-native-select-chevron { position: absolute; top: 50%; right: .8rem; color: var(--muted); transform: translateY(-50%); pointer-events: none; }
 .login-halo-field { gap: .4rem; }
 .login-halo-field [data-slot="field-label"] { color: var(--ink); font-size: .94rem; font-weight: 650; }
 .login-halo-field input { min-height: 2.9rem; color: var(--ink); background: transparent; }
@@ -901,8 +901,6 @@ a.tile:hover, .routine-link:hover { border-color: #687046; background: var(--sur
 .workout-series-readonly { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: center; }
 .member-cosmic-cta:hover > span, .member-cosmic-cta:focus-visible > span { color: #fff; }
 .exercise-facets { grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); }
-.gym-halo-select-content { z-index: 1100 !important; max-width: calc(100vw - 1.5rem); max-height: min(19rem, 55dvh) !important; overflow-y: auto !important; }
-.exercise-catalog-row + .gym-halo-select-content { z-index: 1100 !important; }
 @media (min-width: 760px) {
   .workout-item-heading.editor { grid-template-columns: minmax(8rem, 12rem) minmax(0, 1fr); justify-items: stretch; text-align: left; }
   .workout-exercise-open { width: 100%; }
@@ -975,7 +973,8 @@ a.tile:hover, .routine-link:hover { border-color: #687046; background: var(--sur
 .enrollment-form { display: grid; gap: .8rem; min-width: 0; }
 .enrollment-form > *, .enrollment-form label, .enrollment-form input, .enrollment-form select { min-width: 0; }
 .enrollment-form input, .enrollment-form select { box-sizing: border-box; width: 100%; min-height: 2.7rem; }
-.enrollment-form .halo-select-field > .relative, .enrollment-form .halo-select-field .gym-halo-select-trigger { width: 100%; min-width: 0; box-sizing: border-box; }
+.enrollment-form .halo-select-field, .enrollment-form .halo-native-select-wrap, .enrollment-form .halo-native-select { width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box; }
+.dashboard-dialog input[type="date"], .dashboard-dialog select, .compact-dialog input[type="date"], .compact-dialog select { width: 100%; max-width: 100%; min-width: 0; min-height: 2.7rem; box-sizing: border-box; }
 .enrollment-tabs { gap: .25rem; padding: .25rem; border: 1px solid rgba(255, 255, 255, .1); border-radius: .8rem !important; }
 .enrollment-tabs [role="tab"] { min-height: 2.7rem; padding-inline: .5rem; }
 .enrollment-form .enrollment-member-fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: .8rem; }
@@ -992,6 +991,9 @@ a.tile:hover, .routine-link:hover { border-color: #687046; background: var(--sur
   .enrollment-tabs [role="tab"] { font-size: .78rem; }
   .enrollment-pin-row .ticket-pin { grid-template-columns: minmax(0, 1fr); }
   .enrollment-pin-row .ticket-pin > button { width: 100%; }
+}
+@media (max-width: 640px) {
+  .enrollment-crystal-modal .enrollment-two-column { grid-template-columns: minmax(0, 1fr); }
 }
 
 /* Crystal v2: must come after the legacy modal rules above because the same
@@ -1219,6 +1221,59 @@ a.tile:hover, .routine-link:hover { border-color: #687046; background: var(--sur
   .media-picker-crystal .exercise-media-actions > span { flex-basis: 100%; }
   .media-picker-crystal .exercise-media-actions > .button { flex: 1 1 9rem; }
 }
+
+/* Compact review, plan, and routine sharing dialogs. */
+.dialog-leading-badge { display: grid; width: 2.35rem; height: 2.35rem; flex: 0 0 2.35rem; place-items: center; border: 1px solid color-mix(in srgb, var(--accent) 48%, transparent); border-radius: .75rem; color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.private-reviews-dialog, .gym-plans-dialog, .routine-share-dialog { width: min(100%, 40rem); height: auto; max-height: calc(100dvh - 2rem); margin: auto; overflow: auto; border: 1px solid rgba(255,255,255,.12); border-radius: 1rem; background: linear-gradient(145deg, rgba(24,31,34,.98), rgba(10,14,17,.98)); box-shadow: 0 1.5rem 5rem rgba(0,0,0,.48), inset 0 1px rgba(255,255,255,.05); }
+.private-reviews-dialog { width: min(100%, 40rem); }
+.gym-plans-dialog { width: min(100%, 36.25rem); }
+.routine-share-dialog { width: min(100%, 34rem); }
+.private-reviews-dialog .dialog-heading, .gym-plans-dialog .dialog-heading, .routine-share-dialog .dialog-heading { align-items: center; margin: -.9rem -.9rem .65rem; padding: 1rem 1.25rem; background: rgba(11,15,18,.92); }
+.private-reviews-dialog .dialog-close, .gym-plans-dialog .dialog-close, .routine-share-dialog .dialog-close { width: 2.25rem; min-width: 2.25rem; height: 2.25rem; min-height: 2.25rem; padding: .35rem !important; border: 1px solid rgba(255,255,255,.14) !important; border-radius: .625rem; background: rgba(255,255,255,.045); }
+.private-reviews-subtitle { margin: 0 0 .65rem; color: var(--muted); font-size: .92rem; }
+.negative-review-list { gap: .5rem; margin: .55rem 0 .8rem; }
+.negative-review-list > li { padding: .7rem .8rem; border-color: rgba(255,255,255,.09); border-radius: .8rem; background: linear-gradient(145deg, rgba(255,255,255,.045), rgba(255,255,255,.02)); }
+.negative-review-list > li > div { align-items: center; }
+.private-review-rating { display: inline-flex; align-items: center; gap: .3rem; color: #ffd166; font-size: .88rem; }
+.private-reviews-empty { display: grid; min-height: 9rem; justify-items: center; align-content: center; gap: .55rem; padding: 1.25rem; border: 1px solid rgba(255,255,255,.09); border-radius: .85rem; color: var(--muted); background: rgba(255,255,255,.025); text-align: center; }
+.private-reviews-empty strong { color: var(--ink); }
+.private-reviews-empty p { margin: 0; font-size: .9rem; }
+.gym-plan-form { gap: .875rem; }
+.gym-plans-dialog > .halo-select-field { display: grid; gap: .35rem; margin-bottom: .85rem; }
+.gym-plan-form .halo-native-select-wrap { position: relative; width: 100%; }
+.gym-plan-form .halo-native-select-chevron { position: absolute; top: 50%; right: .75rem; transform: translateY(-50%); pointer-events: none; }
+.gym-plan-form .editor-grid { grid-template-columns: repeat(2, minmax(0,1fr)); gap: .875rem; }
+.gym-plan-form > .button-primary { min-width: 10rem; min-height: 2.75rem; margin-top: .25rem; padding-inline: 1.25rem; border-radius: .7rem; }
+.gym-plan-form > .button-primary { position: relative; margin-top: .65rem; }
+.gym-plan-form > .button-primary::before { position: absolute; top: -.4rem; right: 0; left: 0; height: 1px; background: rgba(255,255,255,.08); content: ""; }
+.routine-share-dialog .editor { gap: .8rem; }
+.routine-share-dialog .button-primary { min-height: 2.75rem; padding-inline: 1.25rem; border-radius: .7rem; }
+.routine-active-refresh { display: inline-grid; width: 2.35rem; min-width: 2.35rem; height: 2.35rem; min-height: 2.35rem; place-items: center; padding: 0 !important; border: 1px solid var(--line) !important; border-radius: .7rem; }
+.routine-active-refresh .is-spinning { animation: routine-refresh-spin .8s linear infinite; }
+@keyframes routine-refresh-spin { to { transform: rotate(360deg); } }
+
+/* Routine editor card hierarchy and icon picker popover. */
+.dashboard-expanded-content.routine-crystal-modal[data-ui="routine-crystal-v2"] { width: min(100%, 40rem); max-width: 40rem; height: auto; max-height: calc(100dvh - 1rem); overflow: auto; padding-top: 1.25rem; }
+.dashboard-expanded-content.routine-crystal-modal[data-ui="routine-crystal-v2"] .routine-editor-top-fields { grid-template-columns: 2.75rem minmax(0,1fr); align-items: end; }
+.dashboard-expanded-content.routine-crystal-modal[data-ui="routine-crystal-v2"] .routine-editor-icon-slot,
+.dashboard-expanded-content.routine-crystal-modal[data-ui="routine-crystal-v2"] .routine-editor-icon-slot .routine-icon-picker,
+.dashboard-expanded-content.routine-crystal-modal[data-ui="routine-crystal-v2"] .routine-editor-icon-slot .routine-icon-picker > div { width: 2.75rem !important; min-width: 2.75rem; height: 2.75rem; }
+.dashboard-expanded-content.routine-crystal-modal[data-ui="routine-crystal-v2"] .assigned-routine-exercise-summary { display: grid; grid-template-columns: minmax(0,1fr); gap: .65rem; padding: .8rem; }
+.dashboard-expanded-content.routine-crystal-modal[data-ui="routine-crystal-v2"] .assigned-routine-exercise-identity { display: flex; align-items: center; gap: .7rem; min-width: 0; }
+.dashboard-expanded-content.routine-crystal-modal[data-ui="routine-crystal-v2"] .assigned-routine-exercise-thumb { flex: 0 0 3.5rem; width: 3.5rem; height: 3.5rem; }
+.dashboard-expanded-content.routine-crystal-modal[data-ui="routine-crystal-v2"] .assigned-routine-exercise-identity > span { display: grid; flex: 1 1 auto; min-width: 0; gap: .25rem; }
+.dashboard-expanded-content.routine-crystal-modal[data-ui="routine-crystal-v2"] .assigned-routine-exercise-identity strong,
+.dashboard-expanded-content.routine-crystal-modal[data-ui="routine-crystal-v2"] .assigned-routine-exercise-identity small { overflow-wrap: anywhere; }
+.dashboard-expanded-content.routine-crystal-modal[data-ui="routine-crystal-v2"] .assigned-routine-exercise-actions { justify-content: flex-end; gap: .5rem; padding-top: .6rem; border-top: 1px solid rgba(255,255,255,.06); }
+.routine-icon-picker [class*="_r3ipDropdown_"] { z-index: 40 !important; left: 0 !important; right: auto !important; width: 17.5rem !important; max-width: calc(100vw - 3rem) !important; }
+.routine-icon-picker [class*="_r3ipItems_"] { display: grid !important; grid-template-columns: repeat(5,minmax(0,1fr)) !important; gap: .5rem !important; max-height: min(18rem,48dvh); overflow-y: auto; }
+.routine-icon-picker [class*="_r3ipSearch_"] { width: 100% !important; }
+.routine-icon-picker [class*="_r3ipItems_"] button { min-width: 0; }
+@media (max-width: 600px) {
+  .gym-plan-form .editor-grid { grid-template-columns: minmax(0,1fr); }
+  .gym-plan-form > .button-primary, .routine-share-dialog .button-primary { width: 100%; }
+  .private-reviews-dialog, .gym-plans-dialog, .routine-share-dialog { max-height: calc(100dvh - 1rem); }
+}
 .workout-metrics { grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.2rem), 1fr)); }
 
 @media (min-width: 580px) {
@@ -1367,7 +1422,8 @@ a.tile:hover, .routine-link:hover { border-color: #687046; background: var(--sur
 
 /* Crystal renewal dialog: compact search, selectable member cards, and aligned payment fields. */
 .dashboard-expanded-content.renewal-crystal-modal[data-ui="crystal-v2"] {
-  width: min(100%, 42rem); min-width: 0; padding: clamp(.8rem, 2.4vw, 1.35rem); overflow-x: hidden;
+  display: flex; flex-direction: column; min-width: 0; min-height: 0; max-height: calc(100dvh - 1rem); padding: clamp(.8rem, 2.4vw, 1.35rem); overflow: auto;
+  width: min(100%, 42rem);
   border: 1px solid color-mix(in srgb, var(--accent) 24%, var(--line)); border-radius: 1.15rem;
   background: linear-gradient(145deg, rgba(24, 31, 34, .96), rgba(10, 14, 17, .94));
   box-shadow: 0 1.5rem 5rem rgba(0, 0, 0, .44), inset 0 1px rgba(255, 255, 255, .07); backdrop-filter: blur(18px);
@@ -1377,16 +1433,16 @@ a.tile:hover, .routine-link:hover { border-color: #687046; background: var(--sur
   padding: .75rem clamp(.8rem, 2.4vw, 1.35rem); background: rgba(16, 21, 23, .9); border-bottom-color: rgba(255, 255, 255, .1);
 }
 .renewal-crystal-modal[data-ui="crystal-v2"] .dialog-close { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 35%, var(--line)); }
-.renewal-crystal-modal[data-ui="crystal-v2"] .renewal-search { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: .65rem; min-width: 0; }
+.renewal-crystal-modal[data-ui="crystal-v2"] .renewal-search { display: grid; flex: 0 0 auto; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: .65rem; min-width: 0; }
 .renewal-search-label { min-width: 0; }
 .renewal-search-input { position: relative; display: block; min-width: 0; }
 .renewal-search-input > svg { position: absolute; z-index: 1; top: 50%; left: .75rem; color: var(--accent); transform: translateY(-50%); pointer-events: none; }
 .renewal-search-input input { min-width: 0; width: 100%; padding-left: 2.5rem; border-color: rgba(255, 255, 255, .14); background: rgba(255, 255, 255, .04); }
 .renewal-search-input input:focus { border-color: var(--accent); box-shadow: 0 0 0 .15rem color-mix(in srgb, var(--accent) 20%, transparent), 0 0 1rem color-mix(in srgb, var(--accent) 14%, transparent); }
-.renewal-crystal-modal[data-ui="crystal-v2"] .renewal-list { display: grid; gap: .5rem; max-height: min(18rem, 42dvh); margin: 0; padding: .15rem .2rem .25rem 0; overflow-y: auto; scrollbar-color: color-mix(in srgb, var(--accent) 55%, var(--line)) transparent; }
-.renewal-member-option { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: .65rem; width: 100%; min-width: 0; padding: .65rem .7rem; border: 1px solid rgba(255, 255, 255, .1); border-radius: .75rem; color: var(--ink); background: rgba(255, 255, 255, .04); text-align: left; cursor: pointer; transition: border-color .16s, background .16s, transform .16s; }
+.renewal-crystal-modal[data-ui="crystal-v2"] .renewal-list { display: grid; flex: 1 1 auto; min-height: 0; max-height: none; gap: .5rem; margin: .75rem 0 0; padding: .15rem .2rem .25rem 0; overflow-y: auto; scrollbar-color: color-mix(in srgb, var(--accent) 55%, var(--line)) transparent; }
+.renewal-member-option { display: flex; align-items: center; gap: .65rem; width: 100%; min-width: 0; padding: .65rem .7rem; border: 1px solid rgba(255, 255, 255, .1); border-radius: .75rem; color: var(--ink); background: rgba(255, 255, 255, .04); text-align: left; cursor: pointer; transition: border-color .16s, background .16s, transform .16s; }
 .renewal-member-option:hover, .renewal-member-option:focus-visible { border-color: color-mix(in srgb, var(--accent) 65%, transparent); background: rgba(183, 255, 0, .08); transform: translateY(-1px); }
-.renewal-member-option strong { min-width: 0; overflow: hidden; color: #fff; text-overflow: ellipsis; white-space: nowrap; }
+.renewal-member-option strong { flex: 1 1 auto; min-width: 0; overflow: hidden; color: #fff; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
 .renewal-member-avatar { display: grid; width: 2.25rem; height: 2.25rem; place-items: center; flex: 0 0 auto; border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent); border-radius: 50%; color: var(--accent); background: rgba(183, 255, 0, .1); font-size: .72rem; font-weight: 800; }
 .renewal-member-badge { padding: .22rem .4rem; border-radius: 999px; color: rgba(235, 240, 245, .68); background: rgba(0, 0, 0, .22); font-size: .7rem; white-space: nowrap; }
 .renewal-member-option > svg { color: rgba(235, 240, 245, .62); }
@@ -1399,13 +1455,12 @@ a.tile:hover, .routine-link:hover { border-color: #687046; background: var(--sur
 .renewal-expiry-note { color: #e4c568 !important; }
 .renewal-selected-card > .editor { display: grid; gap: .75rem; min-width: 0; }
 .renewal-selected-card > .editor > .editor-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .65rem; min-width: 0; }
-.renewal-selected-card .halo-select-field, .renewal-selected-card .halo-select-field > .relative, .renewal-selected-card .gym-halo-select-trigger { min-width: 0; width: 100%; box-sizing: border-box; }
+.renewal-selected-card .halo-select-field, .renewal-selected-card .halo-native-select-wrap, .renewal-selected-card .halo-native-select { min-width: 0; width: 100%; box-sizing: border-box; }
 .renewal-selected-card input, .renewal-selected-card select { width: 100%; min-width: 0; min-height: 2.7rem; box-sizing: border-box; }
 .renewal-submit { width: 100%; min-height: 3rem; border-color: var(--accent) !important; background: var(--accent) !important; color: #141900 !important; font-weight: 800; box-shadow: 0 0 1rem color-mix(in srgb, var(--accent) 24%, transparent); }
 .renewal-submit:hover, .renewal-submit:focus-visible { box-shadow: 0 0 1.25rem color-mix(in srgb, var(--accent) 45%, transparent); }
 @media (max-width: 520px) {
   .renewal-crystal-modal[data-ui="crystal-v2"] .renewal-search { grid-template-columns: minmax(0, 1fr); }
-  .renewal-member-option { grid-template-columns: auto minmax(0, 1fr) auto; }
   .renewal-member-badge { display: none; }
   .renewal-selected-card > .editor > .editor-grid { grid-template-columns: minmax(0, 1fr); }
   .renewal-selected-heading .button { flex: 0 0 auto; }
@@ -1433,3 +1488,30 @@ a.tile:hover, .routine-link:hover { border-color: #687046; background: var(--sur
   .media-picker-crystal .exercise-media-actions > span { flex-basis: 100%; min-width: 0; }
   .media-picker-crystal .exercise-media-actions > .button { flex: 1 1 9rem; }
 }
+
+.workout-exercise-heading-row { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: start; gap: .35rem; }
+.workout-exercise-heading-row .workout-item-heading { min-width: 0; }
+.workout-change-exercise { width: 2.25rem; min-width: 2.25rem; height: 2.25rem; min-height: 2.25rem; padding: .35rem !important; border: 1px solid rgba(255,255,255,.12) !important; border-radius: .65rem; color: var(--muted); }
+.workout-change-exercise:hover, .workout-change-exercise[aria-expanded="true"] { color: var(--accent); border-color: color-mix(in srgb,var(--accent) 42%,transparent) !important; background: color-mix(in srgb,var(--accent) 8%,transparent); }
+.workout-exercise-search { display: grid; gap: .5rem; padding: .65rem; border: 1px solid rgba(255,255,255,.1); border-radius: .8rem; background: rgba(255,255,255,.025); }
+.workout-exercise-search-input { display: flex; align-items: center; gap: .45rem; padding: 0 .65rem; border: 1px solid rgba(255,255,255,.14); border-radius: .65rem; color: var(--muted); background: rgba(0,0,0,.18); }
+.workout-exercise-search-input input { width: 100%; min-width: 0; min-height: 2.6rem; padding: .45rem 0; border: 0; outline: 0; color: var(--ink); background: transparent; }
+.workout-exercise-search-input input:focus-visible { box-shadow: none; }
+.workout-exercise-search-results { display: grid; max-height: 18rem; gap: .25rem; overflow-y: auto; }
+.workout-exercise-search-results > button { display: grid; min-width: 0; gap: .2rem; padding: .55rem .65rem; border: 1px solid transparent; border-radius: .6rem; color: var(--ink); background: rgba(255,255,255,.035); text-align: left; }
+.workout-exercise-search-results > button:hover, .workout-exercise-search-results > button[aria-selected="true"] { border-color: color-mix(in srgb,var(--accent) 35%,transparent); background: color-mix(in srgb,var(--accent) 8%,transparent); }
+.workout-exercise-search-results small { color: var(--muted); overflow-wrap: anywhere; }
+.workout-exercise-search-results > p { margin: .4rem; }
+.workout-exercise-search-close { justify-self: end; min-height: 2rem; padding: .25rem .5rem; font-size: .82rem; }
+.dashboard-expanded-content.routine-crystal-modal[data-ui="routine-crystal-v2"] .routine-workspace-editor { padding-top: .75rem; }
+.dashboard-expanded-content.routine-crystal-modal[data-ui="routine-crystal-v2"] .routine-editor-top-fields { grid-template-columns: 2.75rem minmax(0,1fr); }
+.dashboard-expanded-content.routine-crystal-modal[data-ui="routine-crystal-v2"] .routine-editor-icon-slot,
+.dashboard-expanded-content.routine-crystal-modal[data-ui="routine-crystal-v2"] .routine-editor-icon-slot .routine-icon-picker,
+.dashboard-expanded-content.routine-crystal-modal[data-ui="routine-crystal-v2"] .routine-editor-icon-slot .routine-icon-picker > div { width: 2.75rem !important; min-width: 2.75rem; height: 2.75rem; }
+.dashboard-expanded-content.routine-crystal-modal[data-ui="routine-crystal-v2"] .routine-editor-icon-slot .routine-icon-picker button,
+.dashboard-expanded-content.routine-crystal-modal[data-ui="routine-crystal-v2"] .routine-editor-icon-slot .routine-icon-picker [role="button"] { width: 2.75rem; min-width: 2.75rem; height: 2.75rem; min-height: 2.75rem; }
+.dashboard-expanded-content.routine-crystal-modal[data-ui="routine-crystal-v2"] .assigned-routine-exercise-summary { display: grid; grid-template-columns: minmax(0,1fr); gap: .65rem; }
+.dashboard-expanded-content.routine-crystal-modal[data-ui="routine-crystal-v2"] .assigned-routine-exercise-identity { display: flex; align-items: center; gap: .7rem; min-width: 0; }
+.dashboard-expanded-content.routine-crystal-modal[data-ui="routine-crystal-v2"] .assigned-routine-exercise-thumb { flex: 0 0 3.5rem; width: 3.5rem; height: 3.5rem; }
+.dashboard-expanded-content.routine-crystal-modal[data-ui="routine-crystal-v2"] .assigned-routine-exercise-identity > span { display: grid; flex: 1 1 auto; min-width: 0; gap: .25rem; }
+.dashboard-expanded-content.routine-crystal-modal[data-ui="routine-crystal-v2"] .assigned-routine-exercise-actions { justify-content: flex-end; gap: .5rem; padding-top: .6rem; border-top: 1px solid rgba(255,255,255,.06); }

@@ -21,7 +21,7 @@ import { qrToken } from "@/server/pins";
 import { homeToken } from "@/server/home-access";
 import type { DateOnly } from "@/lib/models";
 import { isGoogleMapsUrl, maxReviewBackgroundBase64, prototypeRedirect } from "@/lib/reviews";
-import { reviewSettings, saveReview, saveReviewMaps } from "@/server/reviews";
+import { listNegativeReviews, privateNegativeReviews, reviewSettings, saveReview, saveReviewMaps } from "@/server/reviews";
 import { activeRoutineIds, activeWorkoutState, cancelWorkout, canvasFinish, canvasGet, canvasPatch, canvasStart, finishWorkout, getProgress, patchWorkout, resumeAnyWorkout, resumeWorkout, saveSeries, saveCollaborativeWorkoutRecord, saveWorkoutRecord, startWorkout, workoutExerciseIds, workoutHistory, workoutRecord } from "@/server/training";
 import { saveMemberPhoto, MAX_MEMBER_PHOTO_BYTES } from "@/server/member-photo";
 import { exerciseFavorites, setExerciseFavorite } from "@/server/exercise-favorites";
@@ -111,7 +111,12 @@ const workoutPatchInput = z.object({ uid: id.optional(), sessionId: id, op: z.di
   z.object({ type: z.literal("remove-exercise"), itemId: id }),
   z.object({ type: z.literal("add-exercise"), exerciseId: id, variantId: id.optional(), implement: z.string().trim().max(100).optional() }),
 ]) });
-const canvasFinishInput = z.object({ uid: id.optional(), sessionId: id, revision: z.number().int().nonnegative().optional(), saveKey: z.string().uuid().optional(), rows: z.array(seriesInput.omit({ index: true, workoutId: true })).max(600).optional() });
+const canvasFinishInput = z.object({
+  uid: id.optional(), sessionId: id, revision: z.number().int().nonnegative().optional(), saveKey: z.string().uuid().optional(),
+  rows: z.array(seriesInput.omit({ index: true, workoutId: true })).max(600).optional(),
+  editFinished: z.boolean().optional(),
+  replacements: z.array(z.object({ itemId: id, exerciseId: id, variantId: id.optional() })).max(30).optional(),
+});
 function withAge<T extends { age?: number; birthYear?: number; dateOfBirth?: DateOnly | null }>(profile: T) {
   if (profile.dateOfBirth) {
     const [year, month, day] = profile.dateOfBirth.split("-").map(Number);
@@ -127,8 +132,8 @@ const staffActions = new Set([
   "gyms", "gym-save", "gym-logo-upload", "gym-logo-delete", "staff-accounts", "staff-save", "staff-key", "prototypes", "prototype-save", "prototype-delete", "review-maps-save",
   "admin", "member", "member-pin", "member-pin-save", "member-profile-save", "member-detail", "member-history", "member-delete", "member-ban", "members", "renew", "exercise", "exercise-delete", "exercise-media-reference",
   "routine", "routine-delete", "routine-member-preferences", "desk", "desk-day", "desk-month", "enroll-open", "enroll-pin", "enroll-close", "enroll-draft", "renewal-member",
-  "review-settings", "review-save", "plans", "plan-save", "metrics", "exercise-global-catalog",
-  "staff-workout-history", "staff-workout-record", "staff-workout-save", "staff-workout-series", "staff-workout-finish", "staff-workout-exercise-ids", "staff-workout-active", "staff-workout-start", "staff-active-workouts", "workout-active", "workout-patch", "canvas-get", "canvas-start", "canvas-patch", "canvas-finish",
+  "review-settings", "review-save", "negative-reviews", "plans", "plan-save", "metrics", "exercise-global-catalog",
+  "staff-workout-history", "staff-workout-record", "staff-workout-save", "staff-workout-series", "staff-workout-finish", "staff-workout-exercise-ids", "staff-workout-active", "staff-workout-start", "staff-active-workouts", "workout-cancel", "workout-active", "workout-patch", "canvas-get", "canvas-start", "canvas-patch", "canvas-finish",
   "developer-member-preview", "developer-member-routine-save", "exercise-media-catalog",
   "gym-qr-rotate", "gym-links", "gym-links-save", "machines-list", "machine-create", "machine-delete", "machine-exercises-save",
 ]);
@@ -179,6 +184,14 @@ async function handle(request: NextRequest, action: string, input: unknown) {
       } catch { /* Public machine pages remain readable without a session. */ }
     }
     return machinePublic(body.gymId, body.machineId, uid);
+  }
+  if (action === "review-private-public") {
+    const body = z.object({
+      gymId: gymIdInput,
+      token: z.string().min(1).max(128),
+      page: z.number().int().positive().max(100_000),
+    }).parse(input);
+    return privateNegativeReviews(body.gymId, body.token, body.page);
   }
 
   const user = await identity(request);
@@ -232,7 +245,7 @@ async function handle(request: NextRequest, action: string, input: unknown) {
     if (role !== "dev" && selected && selected !== ownGym) throw new RequestError(403, "No tenés acceso a ese gimnasio.");
     const gymId = role === "dev" && selected ? gymIdInput.parse(selected) : ownGym;
     const gym = await requireGym(gymId);
-    if (role === "instructor" && ["member-pin-save", "member-profile-save", "member-delete", "member-ban", "review-settings", "plan-save", "metrics", "gym-links", "gym-links-save"].includes(action)) {
+    if (role === "instructor" && ["member-pin-save", "member-profile-save", "member-delete", "member-ban", "review-settings", "negative-reviews", "plan-save", "metrics", "gym-links", "gym-links-save"].includes(action)) {
       throw new RequestError(403, "Esta operación requiere permisos de administración.");
     }
     switch (action) {
@@ -290,8 +303,16 @@ async function handle(request: NextRequest, action: string, input: unknown) {
       case "canvas-finish": {
         const body = canvasFinishInput.extend({ uid: id }).parse(input);
         await member(body.uid, gymId);
-        if (body.rows && body.revision !== undefined && body.saveKey) return saveCollaborativeWorkoutRecord(body.uid, { workoutId: body.sessionId, rows: body.rows, revision: body.revision, saveKey: body.saveKey }, gymId);
+        if (body.rows && body.revision !== undefined && body.saveKey) return saveCollaborativeWorkoutRecord(body.uid, {
+          workoutId: body.sessionId, rows: body.rows, revision: body.revision, saveKey: body.saveKey,
+          editFinished: body.editFinished, replacements: body.replacements,
+        }, gymId);
         return canvasFinish(body.uid, body.sessionId, gymId, user.uid, role === "dev" ? "developer" : role);
+      }
+      case "workout-cancel": {
+        const body = z.object({ memberId: id, workoutId: id.optional() }).parse(input);
+        await member(body.memberId, gymId);
+        return cancelWorkout(body.memberId, "", gymId, { actorUid: user.uid, actorRole: role, workoutId: body.workoutId });
       }
       case "staff-workout-active": {
         const { uid, routineId } = z.object({ uid: id, routineId: id }).parse(input);
@@ -401,6 +422,10 @@ async function handle(request: NextRequest, action: string, input: unknown) {
         return receptionMonth(gymId, `${month}-01` as DateOnly, next);
       }
       case "review-settings": return reviewSettings(gymId, gym.name);
+      case "negative-reviews": {
+        const { cursor } = z.object({ cursor: z.string().max(1500).optional() }).parse(input);
+        return listNegativeReviews(gymId, cursor);
+      }
       case "review-maps-save": return saveReviewMaps(gymId, gym.name, z.object({ mapsUrl: mapsLink }).parse(input).mapsUrl);
       case "review-save": {
         const settings = z.object({
@@ -527,7 +552,10 @@ async function handle(request: NextRequest, action: string, input: unknown) {
     }
     case "canvas-finish": {
       const body = canvasFinishInput.parse(input);
-      if (body.rows && body.revision !== undefined && body.saveKey) return saveCollaborativeWorkoutRecord(user.uid, { workoutId: body.sessionId, rows: body.rows, revision: body.revision, saveKey: body.saveKey }, gymId);
+      if (body.rows && body.revision !== undefined && body.saveKey) return saveCollaborativeWorkoutRecord(user.uid, {
+        workoutId: body.sessionId, rows: body.rows, revision: body.revision, saveKey: body.saveKey,
+        editFinished: body.editFinished, replacements: body.replacements,
+      }, gymId);
       return canvasFinish(user.uid, body.sessionId, gymId, user.uid, "client");
     }
     case "workout-active": {

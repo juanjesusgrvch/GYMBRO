@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
-import { ArrowUpRight, CalendarCheck, CalendarDays, ChartNoAxesColumnIncreasing, MapPin, MessageSquareText, UsersRound } from "lucide-react";
+import { ArrowUpRight, CalendarCheck, CalendarDays, CalendarRange, ChartNoAxesColumnIncreasing, MapPin, MessageSquareText, MessageSquareWarning, Star, UsersRound } from "lucide-react";
 import { errorMessage } from "@/lib/api";
 import type { AdminData, GymMetrics, NegativeReviewPage, TrainingPlan } from "@/lib/models";
 import type { ReviewSettings } from "@/lib/reviews";
@@ -78,17 +78,17 @@ function NegativeReviewsDialog({ api, close }: { api: ReturnType<typeof useStaff
     }).catch((reason) => { if (active) setError(errorMessage(reason)); });
     return () => { active = false; };
   }, [api, attempt, cursor]);
-  return <DashboardDialog title="Comentarios privados" close={close}>
+  return <DashboardDialog title="Comentarios privados" contentClassName="private-reviews-dialog" leading={<span className="dialog-leading-badge"><MessageSquareWarning size={19} aria-hidden /></span>} close={close}>
     <p className="muted">Opiniones de 1 a 3 estrellas recibidas en la página de reseñas.</p>
     {error && <Notice>{error}</Notice>}
     {!page && !error && <Loading />}
     {page && (page.rows.length ? <ul className="negative-review-list">
       {page.rows.map((item) => <li key={item.id}>
-        <div><strong>{item.rating} {item.rating === 1 ? "estrella" : "estrellas"}</strong>
+        <div><strong className="private-review-rating"><Star size={15} fill="currentColor" aria-hidden /> {item.rating}/5</strong>
           <time dateTime={item.createdAt}>{new Intl.DateTimeFormat("es-AR", { dateStyle: "medium", timeStyle: "short" }).format(new Date(item.createdAt))}</time></div>
         <p>{item.comment}</p>
       </li>)}
-    </ul> : <p className="muted">Todavía no hay comentarios recibidos.</p>)}
+    </ul> : <div className="private-reviews-empty"><MessageSquareText size={24} aria-hidden /><strong>Todavía no hay comentarios recibidos</strong><p>Las opiniones de 1 a 3 estrellas aparecerán aquí.</p></div>)}
     <div className="staff-key-actions">
       {error && <button className="button button-secondary" type="button" onClick={() => setAttempt((value) => value + 1)}>Reintentar</button>}
       {history.length > 0 && <button className="button button-secondary" type="button" disabled={!page} onClick={() => {
@@ -162,7 +162,7 @@ function PlansDialog({ close }: { close: () => void }) {
     finally { setBusy(false); }
   }
 
-  return <DashboardDialog title="Planes del gimnasio" close={close}>
+  return <DashboardDialog title="Planes del gimnasio" contentClassName="gym-plans-dialog" leading={<span className="dialog-leading-badge"><CalendarRange size={19} aria-hidden /></span>} close={close}>
     {error && <Notice>{error}</Notice>}
     {notice && <Notice kind="success">{notice}</Notice>}
     {plans ? <>
@@ -170,7 +170,7 @@ function PlansDialog({ close }: { close: () => void }) {
         setSelected(value === "__new__" ? "" : value); setNotice("");
       }} options={[{ value: "__new__", label: "Nuevo plan" }, ...plans.map(({ id, name, days, priceCents }) => ({ value: id,
         label: `${name} · ${days} días${priceCents === null ? "" : ` · ${money.format(priceCents / 100)}`}` }))]} />
-      <form className="editor" key={selected} onSubmit={(event) => void save(event)}>
+      <form className="editor gym-plan-form" key={selected} onSubmit={(event) => void save(event)}>
         <label>Nombre<input name="name" defaultValue={plan?.name} required maxLength={100} /></label>
         <div className="editor-grid">
           <label>Vigencia en días<input name="days" type="number" min={1} max={3650} defaultValue={plan?.days} required /></label>

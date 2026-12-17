@@ -1,17 +1,30 @@
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { Timestamp } from "firebase-admin/firestore";
 import sharp from "sharp";
 import { hostedGymproOrigin, maxReviewBackgroundBytes, reviewPath, type ReviewSettings } from "@/lib/reviews";
 import type { NegativeReviewPage } from "@/lib/models";
 import { RequestError } from "./errors";
 import { db, storageBucket } from "./firebase";
-import { gymCollection } from "./gyms";
+import { gymCollection, requireGym } from "./gyms";
 
-type Review = { title: string; placeName: string; name?: string; mapsUrl: string; backgroundId: string | null };
+type Review = { title: string; placeName: string; name?: string; mapsUrl: string; backgroundId: string | null; privateCommentsToken?: string };
 type ReviewInput = { title: string; placeName: string; mapsUrl: string; background?: string | null };
 
 function reviewRef(gymId: string) {
   return gymCollection(gymId, "reviewSettings").doc("public");
+}
+
+async function ensurePrivateCommentsToken(gymId: string, gymName: string) {
+  const ref = reviewRef(gymId);
+  return db().runTransaction(async (tx) => {
+    const record = await tx.get(ref);
+    const existing = record.get("privateCommentsToken");
+    if (typeof existing === "string" && existing.length > 0) return existing;
+    const token = randomBytes(24).toString("base64url");
+    if (record.exists) tx.update(ref, { privateCommentsToken: token });
+    else tx.create(ref, { title: "¿Te gusta este Gym?", placeName: gymName, mapsUrl: "", backgroundId: null, privateCommentsToken: token });
+    return token;
+  });
 }
 
 function backgroundFile(gymId: string, id: string) {
@@ -32,11 +45,13 @@ export async function publicReview(gymId: string) {
   };
 }
 
-export async function reviewSettings(gymId: string, gymName: string): Promise<ReviewSettings> {
+export async function reviewSettings(gymId: string, gymName: string): Promise<ReviewSettings & { privateCommentsUrl: string }> {
+  const token = await ensurePrivateCommentsToken(gymId, gymName);
   const review = await publicReview(gymId);
   return {
     ...(review ?? { title: "¿Te gusta este Gym?", placeName: gymName, name: gymName, mapsUrl: "", backgroundUrl: null }),
     pageUrl: new URL(reviewPath(gymId), hostedGymproOrigin).toString(),
+    privateCommentsUrl: new URL(`${reviewPath(gymId)}/privados/${token}`, hostedGymproOrigin).toString(),
   };
 }
 
@@ -52,6 +67,10 @@ export async function saveReviewMaps(gymId: string, gymName: string, mapsUrl: st
 
 export async function saveReview(gymId: string, { title, placeName, mapsUrl, background }: ReviewInput) {
   const ref = reviewRef(gymId);
+  const current = await ref.get();
+  const privateCommentsToken = typeof current.get("privateCommentsToken") === "string"
+    ? current.get("privateCommentsToken") as string
+    : randomBytes(24).toString("base64url");
   const newId = typeof background === "string" ? randomUUID() : null;
   if (newId && typeof background === "string") {
     const image = await reviewBackground(background);
@@ -67,7 +86,10 @@ export async function saveReview(gymId: string, { title, placeName, mapsUrl, bac
       const record = await tx.get(ref);
       const previous = (record.get("backgroundId") as string | undefined) ?? null;
       const backgroundId = background === undefined ? previous : newId;
-      tx.set(ref, { title, placeName, mapsUrl, backgroundId } satisfies Review);
+      const persistedToken = typeof record.get("privateCommentsToken") === "string"
+        ? record.get("privateCommentsToken") as string
+        : privateCommentsToken;
+      tx.set(ref, { title, placeName, mapsUrl, backgroundId, privateCommentsToken: persistedToken } satisfies Review);
       return previous;
     });
   } catch (error) {
@@ -121,6 +143,50 @@ export async function listNegativeReviews(gymId: string, cursor?: string): Promi
     return { id: doc.id, rating: Number(doc.get("rating")), comment: String(doc.get("comment")), createdAt: createdAt.toDate().toISOString() };
   });
   return { rows, nextCursor: hasNext ? rows.at(-1)?.id ?? null : null };
+}
+
+export type PrivateReviewCommentsPage = {
+  page: number;
+  pageCount: number;
+  total: number;
+  gymName: string;
+  items: { id: string; stars: number; comment: string; createdAt: string }[];
+};
+
+export async function privateNegativeReviews(gymId: string, token: string, requestedPage: number): Promise<PrivateReviewCommentsPage> {
+  const settings = await reviewRef(gymId).get();
+  const storedToken = settings.get("privateCommentsToken");
+  const expected = Buffer.from(typeof storedToken === "string" ? storedToken : "", "utf8");
+  const supplied = Buffer.from(token, "utf8");
+  if (expected.length === 0 || supplied.length !== expected.length || !timingSafeEqual(supplied, expected)) {
+    throw new RequestError(404, "Enlace inválido o vencido.");
+  }
+
+  const [gym, totalSnapshot] = await Promise.all([
+    requireGym(gymId),
+    gymCollection(gymId, "reviewFeedback").where("rating", "in", [1, 2, 3]).count().get(),
+  ]);
+  const total = totalSnapshot.data().count;
+  const pageCount = Math.max(1, Math.ceil(total / 10));
+  const page = Math.min(requestedPage, pageCount);
+  const snapshot = await gymCollection(gymId, "reviewFeedback")
+    .where("rating", "in", [1, 2, 3])
+    .orderBy("createdAt", "desc")
+    .offset((page - 1) * 10)
+    .limit(10)
+    .get();
+  return {
+    page, pageCount, total, gymName: gym.name,
+    items: snapshot.docs.map((doc) => {
+      const createdAt = doc.get("createdAt") as Timestamp;
+      return {
+        id: doc.id,
+        stars: Number(doc.get("rating")),
+        comment: String(doc.get("comment") ?? ""),
+        createdAt: createdAt.toDate().toISOString(),
+      };
+    }),
+  };
 }
 
 export async function reviewBackground(base64: string) {

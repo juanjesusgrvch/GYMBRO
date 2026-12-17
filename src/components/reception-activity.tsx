@@ -23,11 +23,13 @@ export function DayRecords({ date, revision, compact = false }: { date: DateOnly
   }, [api, date, revision]);
   if (error) return <Notice>{error}</Notice>;
   if (!data || data.date !== date) return <Loading />;
-  const collected = money.format(data.receivedTotalCents / 100);
+  const collected = (data.receivedTotalCents % 100 === 0
+    ? new Intl.NumberFormat("es-AR", { style: "currency", currency: "ARS", maximumFractionDigits: 0 })
+    : money).format(data.receivedTotalCents / 100);
   if (compact) return <>
     <dl className="calendar-summary income-summary-grid">
-      <div><dt><UsersRound size={15} aria-hidden />Ingresos registrados</dt><dd>{data.visits.length}</dd></div>
-      <div><dt><Receipt size={15} aria-hidden />Cuotas recibidas</dt><dd>{collected}</dd></div>
+      <div><dt><UsersRound size={15} aria-hidden />Asistencias registradas</dt><dd>{data.visits.length}</dd></div>
+      <div><dt><Receipt size={15} aria-hidden />Cobros del día</dt><dd>{collected}</dd></div>
     </dl>
     <section className="income-day-accordion" aria-label="Ingresos del día">
       <button className="income-day-trigger" type="button" aria-expanded={incomeOpen} onClick={() => setIncomeOpen((open) => !open)}>
@@ -90,7 +92,8 @@ export function AttendanceCalendar({ close }: { close: () => void }) {
   }
 
   const monthInput = useRef<HTMLInputElement>(null);
-  const monthText = monthLabel.format(start);
+  const monthFormatted = monthLabel.format(start);
+  const monthText = monthFormatted.charAt(0).toLocaleUpperCase("es-AR") + monthFormatted.slice(1);
   return <DashboardDialog variant="crystal" contentClassName="income-calendar-crystal" title="Historial de ingresos" close={close}>
     <div className="calendar-toolbar">
       <button className="button button-quiet calendar-month-nav" type="button" aria-label="Mes anterior" disabled={month === "1900-01"}
